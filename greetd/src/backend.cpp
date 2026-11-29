@@ -11,6 +11,7 @@
 #include <QHostInfo>
 #include <QKeyEvent>
 #include <QTimer>
+#include <QWindow>
 
 namespace {
 struct CapsLockProbe {
@@ -242,7 +243,7 @@ bool Backend::eventFilter(QObject *watched, QEvent *event)
             const CapsLockProbe probe = probeSysfsCapsLock();
             if (probe.found) {
                 QTimer::singleShot(30, this, &Backend::refreshCapsLock);
-            } else {
+            } else if (qobject_cast<QWindow *>(watched) && !keyEvent->isAutoRepeat()) {
                 m_capsLock = !m_capsLock;
                 emit capsLockChanged();
             }
