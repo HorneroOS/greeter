@@ -1,5 +1,7 @@
 """Accessibility: names, keyboard chain, large text, contrast, motion."""
+import json
 import re
+import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -156,17 +158,54 @@ def test_login_failure_line_is_readable_and_has_icon_and_word():
 
 
 def test_experimental_sessions_are_listed_last_and_never_default():
-    # greeter#45: stable sessions first (Hornero, then Hyprland, then others),
-    # experimental last with a word chip; the default is never experimental.
+    # greeter#45 + Niri priority: stable sessions first
+    # (Hornero > Hyprland > Niri > other Wayland > X11), experimental last
+    # with a word chip (matching id/name/comment); the default is never experimental.
     assert "id: sessionChoices" in MAIN
-    assert "(a.experimental ? 2 : 0)" in MAIN
-    assert "/hornero/i.test(a.name)" in MAIN
-    assert "/hyprland/i.test(a.name)" in MAIN
+    assert "function isExperimental(name, id, comment)" in MAIN
+    assert "function sessionPriority(row)" in MAIN
+    assert "row.experimental ? 5 : 0" in MAIN
+    assert "/hornero/i.test(id)" in MAIN
+    assert "/hyprland/i.test(id)" in MAIN
+    assert "/niri/i.test(id)" in MAIN
     assert "!rows[last].experimental" in MAIN
     assert "model: sessionChoices" in MAIN
     assert "index: container.sessionDefault" in MAIN
     chips = (REPO_ROOT / "components" / "ChoiceList.qml").read_text(encoding="utf-8")
     assert 'Strings.t(list.lang, "experimental")' in chips
+
+    # Execute the actual SDDM JS helpers from Main.qml in Node to verify
+    # ranking and experimental detection across id/name/comment and X11.
+    block = MAIN.split("function sessionId(file)", 1)[1].split("function rebuildSessions()", 1)[0]
+    js = "function sessionId(file)" + block
+    js = js.replace("container.isX11Session", "isX11Session")
+    driver = (
+        js
+        + "\nconst entries = ["
+        + '{name:"Gaming",file:"/usr/share/wayland-sessions/00-experimental-gaming.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:0},'
+        + '{name:"Labwc",file:"/usr/share/wayland-sessions/labwc.desktop",comment:"Experimental stacking compositor",directory:"/usr/share/wayland-sessions",type:2,source:1},'
+        + '{name:"Openbox",file:"/usr/share/xsessions/openbox.desktop",comment:"",directory:"/usr/share/xsessions",type:1,source:2},'
+        + '{name:"COSMIC",file:"/usr/share/wayland-sessions/cosmic.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:3},'
+        + '{name:"Niri",file:"/usr/share/wayland-sessions/niri.desktop",comment:"Scrollable-tiling Wayland compositor",directory:"/usr/share/wayland-sessions",type:2,source:4},'
+        + '{name:"Hyprland",file:"/usr/share/wayland-sessions/hyprland.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:5},'
+        + '{name:"HorneroOS Desktop",file:"/usr/share/wayland-sessions/hornero-desktop.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:6},'
+        + '{name:"HorneroOS Experimental",file:"/usr/share/wayland-sessions/hornero-experimental.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:7},'
+        + "].map(e => { const id = sessionId(e.file); return {name:e.name,id,x11:isX11Session(e.type,e.directory,e.file,e.name),source:e.source,experimental:isExperimental(e.name,id,e.comment)}; });"
+        + "entries.sort((a,b) => { const ka = sessionPriority(a), kb = sessionPriority(b); return ka !== kb ? ka - kb : a.source - b.source; });"
+        + "process.stdout.write(JSON.stringify(entries.map(e => ({id:e.id,experimental:e.experimental}))));"
+    )
+    out = subprocess.run(["node", "-e", driver], capture_output=True, text=True, check=True, timeout=15)
+    ordered = json.loads(out.stdout)
+    assert ordered == [
+        {"id": "hornero-desktop", "experimental": False},
+        {"id": "hyprland", "experimental": False},
+        {"id": "niri", "experimental": False},
+        {"id": "cosmic", "experimental": False},
+        {"id": "openbox", "experimental": False},
+        {"id": "hornero-experimental", "experimental": True},
+        {"id": "00-experimental-gaming", "experimental": True},
+        {"id": "labwc", "experimental": True},
+    ]
 
 
 def test_greetd_login_failure_and_session_parity():
@@ -182,6 +221,30 @@ def test_greetd_login_failure_and_session_parity():
     assert "Strings.daypart(" in GREETD_MAIN
     assert "currentSessionExperimental" in GREETD_MAIN
     assert 'tr("experimental")' in GREETD_MAIN
+
+
+def test_greetd_ux_parity_with_sddm():
+    # Shared HorizonField backdrop respecting highContrast and reducedMotion.
+    assert "HorizonField {" in GREETD_MAIN
+    assert "highContrast: root.highContrast" in GREETD_MAIN
+    assert "reducedMotion: root.reducedMotion" in GREETD_MAIN
+    assert "ambient: !root.reducedMotion" in GREETD_MAIN
+    # Caps Lock indicator on status row.
+    assert "backend.capsLock" in GREETD_MAIN
+    assert 'tr("capsLock")' in GREETD_MAIN
+    assert "statusIsCaps ? sig.signal" in GREETD_MAIN
+    # Dropdown session picker (SignalSelect + ChoiceList) replacing blind cycling,
+    # and initial sessionIndex skipping experimental sessions.
+    assert "SignalSelect {" in GREETD_MAIN
+    assert "model: sessionChoices" in GREETD_MAIN
+    assert "opensUp: true" in GREETD_MAIN
+    assert "function defaultSessionIndex()" in GREETD_MAIN
+    assert "sessionButton" not in GREETD_MAIN
+    qrc = (REPO_ROOT / "greetd" / "resources.qrc").read_text(encoding="utf-8")
+    for asset in ("HorizonField.qml", "ChoiceList.qml", "SignalSelect.qml"):
+        assert asset in qrc, asset
+    backend_h = (REPO_ROOT / "greetd" / "src" / "backend.h").read_text(encoding="utf-8")
+    assert "Q_PROPERTY(bool capsLock READ capsLock NOTIFY capsLockChanged)" in backend_h
 
 
 def test_honest_error_states():

@@ -268,10 +268,10 @@ Rectangle {
     }
 
     // ── Sessions in presentation order ──────────────────────────────────
-    // Stable sessions first (Hornero ones ahead of others), experimental
-    // ones last. `source` maps back to the SDDM session index used for
-    // login. The default is the last used session unless that one is
-    // experimental, then the first stable one.
+    // Stable sessions first (Hornero > Hyprland > Niri > other Wayland >
+    // X11), experimental ones last. `source` maps back to the SDDM session
+    // index used for login. The default is the last used session unless
+    // that one is experimental, then the first stable one.
     ListModel {
         id: sessionChoices
     }
@@ -283,21 +283,52 @@ Rectangle {
         return (i >= 0 && i < sessionChoices.count) ? sessionChoices.get(i).source : container.sessionLastIndex;
     }
 
-    function isExperimental(name) {
-        return /experimental/i.test(name);
+    function sessionId(file) {
+        if (!file)
+            return "";
+        return String(file).split("/").pop().replace(/\.desktop$/i, "");
+    }
+
+    function isExperimental(name, id, comment) {
+        return /experimental/i.test(name || "") || /experimental/i.test(id || "") || /experimental/i.test(comment || "");
+    }
+
+    function isX11Session(sessionType, directory, file, name) {
+        if (sessionType === 1 || /^x(11)?$/i.test(String(sessionType || "")))
+            return true;
+        if (/xsessions/i.test(directory || "") || /xsessions/i.test(file || ""))
+            return true;
+        return /\bX11\b/i.test(name || "");
+    }
+
+    function sessionPriority(row) {
+        var base = row.experimental ? 5 : 0;
+        var id = row.id || "";
+        var name = row.name || "";
+        if (/hornero/i.test(id) || /hornero/i.test(name))
+            return base;
+        if (/hyprland/i.test(id) || /hyprland/i.test(name))
+            return base + 1;
+        if (/niri/i.test(id) || /niri/i.test(name))
+            return base + 2;
+        return base + (row.x11 ? 4 : 3);
     }
 
     function rebuildSessions() {
         var rows = container.sessionRows.slice();
         rows.sort(function (a, b) {
-            var ka = (a.experimental ? 2 : 0) + (/hornero/i.test(a.name) ? 0 : (/hyprland/i.test(a.name) ? 0.5 : 1));
-            var kb = (b.experimental ? 2 : 0) + (/hornero/i.test(b.name) ? 0 : (/hyprland/i.test(b.name) ? 0.5 : 1));
+            var ka = container.sessionPriority(a);
+            var kb = container.sessionPriority(b);
             return ka !== kb ? ka - kb : a.source - b.source;
         });
         sessionChoices.clear();
         var last = -1;
         for (var i = 0; i < rows.length; i++) {
-            sessionChoices.append(rows[i]);
+            sessionChoices.append({
+                "name": rows[i].name,
+                "source": rows[i].source,
+                "experimental": rows[i].experimental
+            });
             if (rows[i].source === container.sessionLastIndex)
                 last = i;
         }
@@ -310,14 +341,20 @@ Rectangle {
         model: container.sessionSource
         delegate: Item {
             required property int index
-            required property string name
+            required property var model
             visible: false
             Component.onCompleted: {
+                var name = model.name || "";
+                var file = model.file || "";
+                var id = container.sessionId(file);
+                var comment = model.comment || "";
                 var rows = container.sessionRows.slice();
                 rows.push({
                     "name": name,
+                    "id": id,
+                    "x11": container.isX11Session(model.type, model.directory, file, name),
                     "source": index,
-                    "experimental": container.isExperimental(name)
+                    "experimental": container.isExperimental(name, id, comment)
                 });
                 container.sessionRows = rows;
                 Qt.callLater(container.rebuildSessions);

@@ -26,8 +26,10 @@ Window {
     color: sig.ground
     title: "HorneroOS"
 
+    property bool highContrast: false
+    property bool reducedMotion: false
     readonly property bool light: Signal.isLight("auto", Qt.styleHints.colorScheme)
-    readonly property var sig: Signal.palette(false, light)
+    readonly property var sig: Signal.palette(highContrast, light)
     readonly property string lang: Strings.pick("auto", Qt.locale().name)
     readonly property var loc: Qt.locale()
     readonly property real unit: Math.max(0.72, Math.min(2.0, Math.min(width / 1920, height / 1080)))
@@ -36,22 +38,53 @@ Window {
     property date now: new Date()
     property int channel: backend.lastUserIndex
     property bool otherSelected: backend.users.length === 0
-    property int sessionIndex: 0
+    property int sessionIndex: defaultSessionIndex()
     property string pendingPower: ""
     property string pendingTypedText: ""
     property string localError: ""
+
+    ListModel {
+        id: sessionChoices
+    }
+
+    function isSessionExperimental(session) {
+        if (!session)
+            return false;
+        return /experimental/i.test(session.name || "") || /experimental/i.test(session.id || "") || /experimental/i.test(session.comment || "");
+    }
+
+    function defaultSessionIndex() {
+        for (var i = 0; i < backend.sessions.length; ++i) {
+            if (!isSessionExperimental(backend.sessions[i]))
+                return i;
+        }
+        return 0;
+    }
+
+    function rebuildSessionChoices() {
+        sessionChoices.clear();
+        for (var i = 0; i < backend.sessions.length; ++i) {
+            var entry = backend.sessions[i];
+            sessionChoices.append({
+                "name": entry.name || "",
+                "experimental": isSessionExperimental(entry)
+            });
+        }
+        root.sessionIndex = defaultSessionIndex();
+    }
 
     readonly property var currentUser: (otherSelected || channel >= backend.users.length) ? null : backend.users[channel]
     readonly property string currentUserName: otherSelected ? usernameField.text.trim() : (currentUser ? currentUser.name : "")
     readonly property string currentUserLabel: otherSelected ? usernameField.text.trim() : (currentUser ? (currentUser.realName !== "" ? currentUser.realName : currentUser.name) : "")
     readonly property var currentSession: (sessionIndex >= 0 && sessionIndex < backend.sessions.length) ? backend.sessions[sessionIndex] : null
-    readonly property bool currentSessionExperimental: currentSession ? (/experimental/i.test(currentSession.name || "") || /experimental/i.test(currentSession.id || "") || /experimental/i.test(currentSession.comment || "")) : false
+    readonly property bool currentSessionExperimental: isSessionExperimental(currentSession)
     readonly property bool busy: backend.state === "authenticating" || backend.state === "starting"
     readonly property bool prompting: backend.promptKind !== "none"
     readonly property bool noSessions: backend.sessions.length === 0
     readonly property bool statusIsAlert: !backend.daemonConnected || noSessions || backend.errorMessage !== "" || localError !== ""
     readonly property bool statusIsBusy: !statusIsAlert && backend.state === "starting"
     readonly property bool statusIsInfo: !statusIsAlert && !statusIsBusy && backend.infoMessage !== ""
+    readonly property bool statusIsCaps: !statusIsAlert && !statusIsBusy && !statusIsInfo && backend.capsLock
 
     function tr(key) {
         return Strings.t(lang, key);
@@ -83,6 +116,8 @@ Window {
             return tr("started");
         if (backend.infoMessage !== "")
             return backend.infoMessage;
+        if (backend.capsLock)
+            return tr("capsLock");
         return "";
     }
 
@@ -139,8 +174,8 @@ Window {
             items.push(usernameField);
         if (promptBox.visible && promptField.enabled)
             items.push(promptField);
-        if (sessionButton.visible && sessionButton.enabled)
-            items.push(sessionButton);
+        if (sessionSelector.visible && sessionSelector.enabled)
+            items.push(sessionSelector);
         if (loginButton.visible && loginButton.enabled)
             items.push(loginButton);
         if (cancelButton.visible && cancelButton.enabled)
@@ -210,11 +245,23 @@ Window {
         surface.forceActiveFocus();
     }
 
+    function seedFor(text) {
+        var h = 2166136261;
+        for (var i = 0; i < text.length; i++) {
+            h ^= text.charCodeAt(i);
+            h = Math.imul(h, 16777619) >>> 0;
+        }
+        return h;
+    }
+
     Timer {
         interval: 1000
         running: true
         repeat: true
-        onTriggered: root.now = new Date()
+        onTriggered: {
+            root.now = new Date();
+            backend.refreshCapsLock();
+        }
     }
 
     Connections {
@@ -234,6 +281,16 @@ Window {
                 root.focusPromptStart();
             }
         }
+    }
+
+    HorizonField {
+        id: field
+        anchors.fill: parent
+        sig: root.sig
+        highContrast: root.highContrast
+        reducedMotion: root.reducedMotion
+        ambient: !root.reducedMotion
+        seed: root.seedFor((backend.hostname !== "" ? backend.hostname : "HorneroOS") + "/" + Qt.formatDate(new Date(), "yyyy-MM-dd"))
     }
 
     Item {
@@ -730,7 +787,7 @@ Window {
                             width: parent.width - statusGlyph.width - parent.spacing
                             wrapMode: Text.WordWrap
                             text: statusText()
-                            color: statusIsAlert ? sig.alert : (statusIsBusy ? sig.phosphor : sig.cue)
+                            color: statusIsAlert ? sig.alert : (statusIsCaps ? sig.signal : (statusIsBusy ? sig.phosphor : sig.cue))
                             Accessible.role: Accessible.AlertMessage
                             Accessible.name: text
                             font {
@@ -741,69 +798,44 @@ Window {
                         }
                     }
 
-                    // Session selector: cycles through the installed entries.
+                    // Session selector: dropdown list matching SDDM's SignalSelect.
                     Row {
+                        id: sessionRow
                         visible: !busy && !noSessions
-                        spacing: 8 * s
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: tr("session")
-                            color: sig.inkMuted
-                            font {
-                                family: Signal.FONT_MONO
-                                pixelSize: 11 * s
+                        width: parent.width
+                        spacing: Signal.SPACING.smaller
+                        z: 5
+
+                        SignalSelect {
+                            id: sessionSelector
+                            width: parent.width - (expChip.visible ? expChip.width + parent.spacing : 0)
+                            height: implicitHeight
+                            enabled: !busy && !noSessions
+                            sig: root.sig
+                            lang: root.lang
+                            fontScale: root.s
+                            reducedMotion: root.reducedMotion
+                            opensUp: true
+                            eyebrow: root.tr("session")
+                            accessibleName: root.tr("a11y.session")
+                            model: sessionChoices
+                            textRole: "name"
+                            index: root.sessionIndex
+                            onActivated: function (i) {
+                                root.sessionIndex = i;
                             }
-                        }
-                        Rectangle {
-                            id: sessionButton
-                            width: sessionLabel.implicitWidth + 24 * s
-                            height: 30 * s
-                            radius: 4
-                            color: sig.raised
-                            border {
-                                color: activeFocus ? sig.focus : sig.rule
-                                width: activeFocus ? 2 : 1
-                            }
-                            activeFocusOnTab: true
-                            Accessible.role: Accessible.Button
-                            Accessible.name: tr("a11y.session") + ": " + sessionLabel.text + (currentSessionExperimental ? " (" + tr("experimental") + ")" : "")
-                            Accessible.onPressAction: root.sessionIndex = (root.sessionIndex + 1) % backend.sessions.length
                             Keys.onTabPressed: function (event) {
-                                root.moveFocus(sessionButton, false);
+                                root.moveFocus(sessionSelector, false);
                                 event.accepted = true;
                             }
                             Keys.onBacktabPressed: function (event) {
-                                root.moveFocus(sessionButton, true);
+                                root.moveFocus(sessionSelector, true);
                                 event.accepted = true;
-                            }
-                            Keys.onReturnPressed: function (event) {
-                                root.sessionIndex = (root.sessionIndex + 1) % backend.sessions.length;
-                                event.accepted = true;
-                            }
-                            Keys.onEnterPressed: function (event) {
-                                root.sessionIndex = (root.sessionIndex + 1) % backend.sessions.length;
-                                event.accepted = true;
-                            }
-                            Keys.onSpacePressed: function (event) {
-                                root.sessionIndex = (root.sessionIndex + 1) % backend.sessions.length;
-                                event.accepted = true;
-                            }
-                            Text {
-                                id: sessionLabel
-                                anchors.centerIn: parent
-                                text: currentSession ? currentSession.name : ""
-                                color: sig.ink
-                                font {
-                                    family: Signal.FONT_SANS
-                                    pixelSize: 12 * s
-                                }
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: root.sessionIndex = (root.sessionIndex + 1) % backend.sessions.length
                             }
                         }
+
                         Rectangle {
+                            id: expChip
                             visible: currentSessionExperimental
                             anchors.verticalCenter: parent.verticalCenter
                             width: expChipText.implicitWidth + 12 * s
@@ -1121,5 +1153,8 @@ Window {
         }
     }
 
-    Component.onCompleted: focusPromptStart()
+    Component.onCompleted: {
+        rebuildSessionChoices();
+        focusPromptStart();
+    }
 }

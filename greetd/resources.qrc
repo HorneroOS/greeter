@@ -6,5 +6,8 @@
     <file alias="Signal.js">../components/Signal.js</file>
     <file alias="Strings.js">../components/Strings.js</file>
     <file alias="Glyph.qml">../components/Glyph.qml</file>
+    <file alias="HorizonField.qml">../components/HorizonField.qml</file>
+    <file alias="ChoiceList.qml">../components/ChoiceList.qml</file>
+    <file alias="SignalSelect.qml">../components/SignalSelect.qml</file>
   </qresource>
 </RCC>

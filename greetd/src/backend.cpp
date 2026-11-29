@@ -4,10 +4,42 @@
 #include "session_model.h"
 #include "user_model.h"
 
+#include <QCoreApplication>
+#include <QDir>
+#include <QEvent>
+#include <QFile>
 #include <QHostInfo>
+#include <QKeyEvent>
+#include <QTimer>
+
+namespace {
+struct CapsLockProbe {
+    bool found = false;
+    bool active = false;
+};
+
+CapsLockProbe probeSysfsCapsLock()
+{
+    CapsLockProbe result;
+    const QDir ledsDir(QStringLiteral("/sys/class/leds"));
+    const QStringList entries = ledsDir.entryList({ QStringLiteral("*::capslock") }, QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &entry : entries) {
+        QFile f(ledsDir.filePath(entry + QStringLiteral("/brightness")));
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+        result.found = true;
+        if (f.readAll().trimmed().toInt() > 0)
+            result.active = true;
+    }
+    return result;
+}
+}
 
 Backend::Backend(QObject *parent) : QObject(parent)
 {
+    m_capsLock = probeSysfsCapsLock().active;
+    if (QCoreApplication::instance())
+        QCoreApplication::instance()->installEventFilter(this);
     const QString last = loadLastUser();
     const auto users = discoverUsers();
     for (int i = 0; i < users.size(); ++i) {
@@ -191,4 +223,36 @@ void Backend::setState(const QString &state)
         return;
     m_state = state;
     emit stateChanged();
+}
+
+void Backend::refreshCapsLock()
+{
+    const CapsLockProbe probe = probeSysfsCapsLock();
+    if (!probe.found || probe.active == m_capsLock)
+        return;
+    m_capsLock = probe.active;
+    emit capsLockChanged();
+}
+
+bool Backend::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::KeyPress) {
+        auto *keyEvent = static_cast<QKeyEvent *>(event);
+        if (keyEvent->key() == Qt::Key_CapsLock) {
+            const CapsLockProbe probe = probeSysfsCapsLock();
+            if (probe.found) {
+                QTimer::singleShot(30, this, &Backend::refreshCapsLock);
+            } else {
+                m_capsLock = !m_capsLock;
+                emit capsLockChanged();
+            }
+        } else {
+            refreshCapsLock();
+        }
+    } else if (event->type() == QEvent::KeyRelease
+               || event->type() == QEvent::ApplicationActivate
+               || event->type() == QEvent::FocusIn) {
+        refreshCapsLock();
+    }
+    return QObject::eventFilter(watched, event);
 }
