@@ -4,6 +4,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+class QEvent;
 class GreetdClient;
 
 // The single object QML talks to. It owns the greetd conversation state
@@ -30,6 +31,7 @@ class Backend : public QObject {
     Q_PROPERTY(int failedAttempts READ failedAttempts NOTIFY messagesChanged)
     Q_PROPERTY(bool lastFailureWasAuth READ lastFailureWasAuth NOTIFY messagesChanged)
     Q_PROPERTY(bool daemonConnected READ daemonConnected NOTIFY stateChanged)
+    Q_PROPERTY(bool capsLock READ capsLock NOTIFY capsLockChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -46,6 +48,9 @@ public:
     int failedAttempts() const { return m_attempts; }
     bool lastFailureWasAuth() const { return m_lastFailureWasAuth; }
     bool daemonConnected() const;
+    bool capsLock() const { return m_capsLock; }
+
+    Q_INVOKABLE void refreshCapsLock();
 
     // Begin authenticating `username`; on success start session `index`
     // into the sessions list. Synchronous field validation stays in QML.
@@ -62,7 +67,11 @@ signals:
     void stateChanged();
     void promptChanged();
     void messagesChanged();
+    void capsLockChanged();
     void sessionStarted(); // greetd accepted; the greeter should just wait
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void setState(const QString &state);
@@ -79,6 +88,7 @@ private:
     QString m_error;
     int m_attempts = 0;
     bool m_lastFailureWasAuth = false;
+    bool m_capsLock = false;
     // True between sending the post-failure cancel_session and its
     // acknowledgement: greetd may answer that cancel with a spurious
     // error (its worker is already gone), which must not replace the

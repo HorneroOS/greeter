@@ -130,10 +130,11 @@ def _list_sessions(datadir: Path, include_x11: bool = False) -> list[dict]:
     return [json.loads(line) for line in proc.stdout.strip().splitlines() if line.strip()]
 
 
-def test_session_priority_hornero_then_hyprland_then_stable_then_experimental(tmp_path):
+def test_session_priority_hornero_then_hyprland_then_niri_then_stable_then_experimental(tmp_path):
     _write_session(tmp_path, "wayland-sessions", "00-experimental-gaming.desktop", "Gaming (Experimental)")
     _write_session(tmp_path, "wayland-sessions", "hornero-gaming-session.desktop", "HorneroOS Gaming Session (Experimental)")
     _write_session(tmp_path, "wayland-sessions", "cosmic.desktop", "COSMIC")
+    _write_session(tmp_path, "wayland-sessions", "niri.desktop", "Niri")
     _write_session(tmp_path, "wayland-sessions", "hyprland.desktop", "Hyprland")
     _write_session(tmp_path, "wayland-sessions", "hornero-desktop.desktop", "HorneroOS Desktop")
 
@@ -141,10 +142,27 @@ def test_session_priority_hornero_then_hyprland_then_stable_then_experimental(tm
     assert [s["id"] for s in sessions] == [
         "hornero-desktop",
         "hyprland",
+        "niri",
         "cosmic",
         "hornero-gaming-session",
         "00-experimental-gaming",
     ]
+
+
+def test_session_priority_niri_first_class_before_other_wayland_and_experimental_labwc(tmp_path):
+    _write_session(
+        tmp_path,
+        "wayland-sessions",
+        "labwc.desktop",
+        "Labwc",
+        comment="Experimental stacking Wayland compositor",
+    )
+    _write_session(tmp_path, "wayland-sessions", "cosmic.desktop", "COSMIC")
+    _write_session(tmp_path, "wayland-sessions", "niri.desktop", "Niri")
+    _write_session(tmp_path, "xsessions", "openbox.desktop", "Openbox")
+
+    sessions = _list_sessions(tmp_path, include_x11=True)
+    assert [s["id"] for s in sessions] == ["niri", "cosmic", "openbox", "labwc"]
 
 
 def test_session_priority_hyprland_default_when_no_hornero(tmp_path):
@@ -167,7 +185,8 @@ def test_session_priority_hyprland_default_when_no_hornero(tmp_path):
 def test_session_priority_wayland_before_x11_and_experimental_last(tmp_path):
     _write_session(tmp_path, "wayland-sessions", "sway.desktop", "Sway")
     _write_session(tmp_path, "xsessions", "00-experimental-x11.desktop", "Experimental X11")
+    _write_session(tmp_path, "wayland-sessions", "hornero-experimental.desktop", "HorneroOS Experimental")
     _write_session(tmp_path, "xsessions", "openbox.desktop", "Openbox")
 
     sessions = _list_sessions(tmp_path, include_x11=True)
-    assert [s["id"] for s in sessions] == ["sway", "openbox", "00-experimental-x11"]
+    assert [s["id"] for s in sessions] == ["sway", "openbox", "hornero-experimental", "00-experimental-x11"]
