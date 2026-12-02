@@ -30,6 +30,12 @@ Window {
     property bool reducedMotion: false
     readonly property bool light: Signal.isLight("auto", Qt.styleHints.colorScheme)
     readonly property var sig: Signal.palette(highContrast, light)
+    readonly property string personalityId: Signal.normalizePersonality(backend.personality || "cozy")
+    readonly property var personality: Signal.personality(personalityId)
+    readonly property var personalityRadii: Signal.radii(personalityId)
+    readonly property int personalityBorderWidth: Signal.borderWidth(personalityId, highContrast)
+    readonly property color personalityBorderColor: Signal.borderColor(sig, personalityId, highContrast)
+    readonly property var horizonWash: Signal.horizonWash(sig, personalityId, highContrast, light)
     readonly property string lang: Strings.pick("auto", Qt.locale().name)
     readonly property var loc: Qt.locale()
     readonly property real unit: Math.max(0.72, Math.min(2.0, Math.min(width / 1920, height / 1080)))
@@ -293,6 +299,28 @@ Window {
         seed: root.seedFor((backend.hostname !== "" ? backend.hostname : "HorneroOS") + "/" + Qt.formatDate(new Date(), "yyyy-MM-dd"))
     }
 
+    // Personality horizon warmth/glow wash (static, off in High Contrast).
+    Rectangle {
+        id: horizonGlowWash
+        anchors.fill: parent
+        visible: !root.highContrast && root.horizonWash.active
+        Accessible.ignored: true
+        gradient: Gradient {
+            GradientStop {
+                position: 0.0
+                color: root.horizonWash.top
+            }
+            GradientStop {
+                position: 0.72
+                color: root.horizonWash.bottom
+            }
+            GradientStop {
+                position: 1.0
+                color: Signal.alpha(root.sig.ground, 0)
+            }
+        }
+    }
+
     Item {
         id: surface
         anchors.fill: parent
@@ -374,11 +402,11 @@ Window {
                     visible: modelData.can
                     width: label.implicitWidth + 24 * s
                     height: 32 * s
-                    radius: 3
+                    radius: root.personalityRadii.small
                     color: "transparent"
                     border {
-                        color: activeFocus ? sig.focus : sig.rule
-                        width: activeFocus ? 2 : 1
+                        color: activeFocus ? sig.focus : root.personalityBorderColor
+                        width: activeFocus ? 2 : root.personalityBorderWidth
                     }
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
@@ -476,10 +504,10 @@ Window {
                 width: parent.width
                 height: module.implicitHeight + 36 * s
                 color: sig.panel
-                radius: 6
+                radius: root.personalityRadii.normal
                 border {
-                    color: sig.rule
-                    width: 1
+                    color: root.personalityBorderColor
+                    width: root.personalityBorderWidth
                 }
 
                 Column {
@@ -515,11 +543,11 @@ Window {
                                 readonly property bool tuned: !otherSelected && root.channel === index
                                 width: chLabel.implicitWidth + 28 * s
                                 height: 44 * s
-                                radius: 4
+                                radius: root.personalityRadii.small
                                 color: tuned ? sig.signalWell : sig.raised
                                 border {
-                                    color: activeFocus ? sig.focus : (tuned ? sig.signal : sig.rule)
-                                    width: activeFocus ? 2 : 1
+                                    color: activeFocus ? sig.focus : (tuned ? sig.signal : root.personalityBorderColor)
+                                    width: activeFocus ? 2 : root.personalityBorderWidth
                                 }
                                 activeFocusOnTab: true
                                 Accessible.role: Accessible.Button
@@ -597,11 +625,11 @@ Window {
                             id: otherChannel
                             width: otherLabel.implicitWidth + 28 * s
                             height: 44 * s
-                            radius: 4
+                            radius: root.personalityRadii.small
                             color: otherSelected ? sig.signalWell : sig.raised
                             border {
-                                color: activeFocus ? sig.focus : (otherSelected ? sig.signal : sig.rule)
-                                width: activeFocus ? 2 : 1
+                                color: activeFocus ? sig.focus : (otherSelected ? sig.signal : root.personalityBorderColor)
+                                width: activeFocus ? 2 : root.personalityBorderWidth
                             }
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
@@ -665,10 +693,10 @@ Window {
                         width: parent.width
                         height: 40 * s
                         color: sig.sunken
-                        radius: 4
+                        radius: root.personalityRadii.small
                         border {
-                            color: usernameField.activeFocus ? sig.focus : (localError !== "" ? sig.alert : sig.rule)
-                            width: usernameField.activeFocus ? 2 : 1
+                            color: usernameField.activeFocus ? sig.focus : (localError !== "" ? sig.alert : root.personalityBorderColor)
+                            width: usernameField.activeFocus ? 2 : root.personalityBorderWidth
                         }
                         TextInput {
                             id: usernameField
@@ -730,10 +758,10 @@ Window {
                             width: parent.width
                             height: 40 * s
                             color: sig.sunken
-                            radius: 4
+                            radius: root.personalityRadii.small
                             border {
-                                color: promptField.activeFocus ? sig.focus : sig.rule
-                                width: promptField.activeFocus ? 2 : 1
+                                color: promptField.activeFocus ? sig.focus : root.personalityBorderColor
+                                width: promptField.activeFocus ? 2 : root.personalityBorderWidth
                             }
                             TextInput {
                                 id: promptField
@@ -840,11 +868,11 @@ Window {
                             anchors.verticalCenter: parent.verticalCenter
                             width: expChipText.implicitWidth + 12 * s
                             height: 20 * s
-                            radius: Signal.RADIUS.small
+                            radius: root.personalityRadii.small
                             color: "transparent"
                             border {
                                 color: sig.ruleStrong
-                                width: 1
+                                width: root.personalityBorderWidth
                             }
                             Text {
                                 id: expChipText
@@ -868,7 +896,7 @@ Window {
                             id: loginButton
                             width: parent.width - (busy ? 108 * s : 0)
                             height: 42 * s
-                            radius: 4
+                            radius: root.personalityRadii.small
                             color: (noSessions || !backend.daemonConnected) ? sig.raised : sig.signal
                             border {
                                 color: activeFocus ? sig.focus : "transparent"
@@ -924,11 +952,11 @@ Window {
                             visible: busy
                             width: 100 * s
                             height: 42 * s
-                            radius: 4
+                            radius: root.personalityRadii.small
                             color: "transparent"
                             border {
-                                color: activeFocus ? sig.focus : sig.rule
-                                width: activeFocus ? 2 : 1
+                                color: activeFocus ? sig.focus : root.personalityBorderColor
+                                width: activeFocus ? 2 : root.personalityBorderWidth
                             }
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
@@ -1006,10 +1034,10 @@ Window {
                 width: 360 * s
                 height: confirmCol.implicitHeight + 36 * s
                 color: sig.panel
-                radius: 6
+                radius: root.personalityRadii.normal
                 border {
                     color: sig.ruleStrong
-                    width: 1
+                    width: root.personalityBorderWidth
                 }
                 MouseArea {
                     anchors.fill: parent
@@ -1041,11 +1069,11 @@ Window {
                             id: confirmCancel
                             width: 110 * s
                             height: 36 * s
-                            radius: 4
+                            radius: root.personalityRadii.small
                             color: "transparent"
                             border {
-                                color: activeFocus ? sig.focus : sig.rule
-                                width: activeFocus ? 2 : 1
+                                color: activeFocus ? sig.focus : root.personalityBorderColor
+                                width: activeFocus ? 2 : root.personalityBorderWidth
                             }
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
@@ -1090,7 +1118,7 @@ Window {
                             id: confirmAction
                             width: 110 * s
                             height: 36 * s
-                            radius: 4
+                            radius: root.personalityRadii.small
                             color: sig.alert
                             border {
                                 color: activeFocus ? sig.focus : "transparent"

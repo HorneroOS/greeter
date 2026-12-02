@@ -10,10 +10,69 @@
 #include <QFile>
 #include <QHostInfo>
 #include <QKeyEvent>
+#include <QTextStream>
 #include <QTimer>
 #include <QWindow>
 
 namespace {
+QString normalizePersonality(const QString &raw)
+{
+    const QString key = raw.trimmed().toLower();
+    if (key == QLatin1String("cozy")
+        || key == QLatin1String("signal")
+        || key == QLatin1String("kawaii")
+        || key == QLatin1String("quiet")
+        || key == QLatin1String("neo")
+        || key == QLatin1String("arcade"))
+        return key;
+    return QStringLiteral("cozy");
+}
+
+QString readPersonalityFromConfig(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return {};
+    QTextStream in(&file);
+    while (!in.atEnd()) {
+        const QString line = in.readLine().trimmed();
+        if (line.isEmpty() || line.startsWith('#') || line.startsWith(';') || line.startsWith('['))
+            continue;
+        const int eq = line.indexOf('=');
+        if (eq < 1)
+            continue;
+        if (line.left(eq).trimmed() == QLatin1String("personality")) {
+            QString value = line.mid(eq + 1).trimmed();
+            if (value.size() >= 2 && ((value.startsWith('"') && value.endsWith('"'))
+                                      || (value.startsWith('\'') && value.endsWith('\'')))) {
+                value = value.mid(1, value.size() - 2);
+            }
+            return value;
+        }
+    }
+    return {};
+}
+
+QString loadPersonality()
+{
+    const QString envVal = qEnvironmentVariable("HORNERO_GREETER_PERSONALITY").trimmed();
+    if (!envVal.isEmpty())
+        return normalizePersonality(envVal);
+
+    QStringList candidates;
+    const QString customCfg = qEnvironmentVariable("HORNERO_GREETER_CONFIG").trimmed();
+    if (!customCfg.isEmpty())
+        candidates << customCfg;
+    candidates << QStringLiteral("/etc/greetd/hornero-greeter.conf")
+               << QStringLiteral("/etc/hornero/greeter.conf");
+    for (const QString &path : candidates) {
+        const QString raw = readPersonalityFromConfig(path).trimmed();
+        if (!raw.isEmpty())
+            return normalizePersonality(raw);
+    }
+    return QStringLiteral("cozy");
+}
+
 struct CapsLockProbe {
     bool found = false;
     bool active = false;
@@ -38,6 +97,7 @@ CapsLockProbe probeSysfsCapsLock()
 
 Backend::Backend(QObject *parent) : QObject(parent)
 {
+    m_personality = loadPersonality();
     m_capsLock = probeSysfsCapsLock().active;
     if (QCoreApplication::instance())
         QCoreApplication::instance()->installEventFilter(this);
