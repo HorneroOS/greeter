@@ -32,6 +32,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool lastFailureWasAuth READ lastFailureWasAuth NOTIFY messagesChanged)
     Q_PROPERTY(bool daemonConnected READ daemonConnected NOTIFY stateChanged)
     Q_PROPERTY(bool capsLock READ capsLock NOTIFY capsLockChanged)
+    Q_PROPERTY(QString personality READ personality CONSTANT)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -49,6 +50,7 @@ public:
     bool lastFailureWasAuth() const { return m_lastFailureWasAuth; }
     bool daemonConnected() const;
     bool capsLock() const { return m_capsLock; }
+    QString personality() const { return m_personality; }
 
     Q_INVOKABLE void refreshCapsLock();
 
@@ -100,4 +102,5 @@ private:
     QVariantList m_users;
     QVariantList m_sessions;
     int m_lastUserIndex = 0;
+    QString m_personality = QStringLiteral("cozy");
 };

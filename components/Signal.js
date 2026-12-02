@@ -191,7 +191,9 @@ var CURVE = {
     "exit": [0.3, 0, 1, 1, 1, 1],
     "sweep": [0.65, 0, 0.35, 1, 1, 1],
     "settle": [0.32, 1.24, 0.42, 1, 1, 1],
-    "settleFast": [0.34, 1.3, 0.5, 1, 1, 1]
+    "settleFast": [0.34, 1.3, 0.5, 1, 1, 1],
+    "settleLively": [0.3, 1.4, 0.4, 1, 1, 1],
+    "settleFastLively": [0.34, 1.42, 0.5, 1, 1, 1]
 };
 
 var DURATION = {
@@ -204,14 +206,175 @@ var DURATION = {
     "settleFast": 220
 };
 
-// Reduced motion: spatial animation collapses to 0 ms; opacity
-// cross-fades survive but are capped at 90 ms (RFC 0001 §3.6).
-function duration(name, reduced) {
-    return reduced ? 0 : DURATION[name];
+// Visual Personalities (RFC 0001 / HorneroOS Visual Identity R1.1 + R1.4).
+// Orthogonal presentation layer composing over Signal Night/Day/Contrast
+// without altering palette contrast roles. "cozy" (Cozy + Signal) is default.
+var DEFAULT_PERSONALITY = "cozy";
+var PERSONALITY_IDS = ["cozy", "signal", "kawaii", "quiet", "neo", "arcade"];
+
+var PERSONALITIES = {
+    "cozy": {
+        "id": "cozy",
+        "label": "Cozy",
+        "surfaceStyle": "ceramic",
+        "roundingBias": 1.25,
+        "borderWidth": 1,
+        "borderRole": "rule",
+        "horizonWarmth": 0.14,
+        "horizonGlow": 0.16,
+        "curveStyle": "lively",
+        "durationScale": 1.1
+    },
+    "signal": {
+        "id": "signal",
+        "label": "Signal",
+        "surfaceStyle": "instrument",
+        "roundingBias": 1.0,
+        "borderWidth": 1,
+        "borderRole": "rule",
+        "horizonWarmth": 0.0,
+        "horizonGlow": 0.08,
+        "curveStyle": "smooth",
+        "durationScale": 1.0
+    },
+    "kawaii": {
+        "id": "kawaii",
+        "label": "Kawaii",
+        "surfaceStyle": "pill",
+        "roundingBias": 1.6,
+        "borderWidth": 1,
+        "borderRole": "rule",
+        "horizonWarmth": 0.22,
+        "horizonGlow": 0.24,
+        "curveStyle": "lively",
+        "durationScale": 1.15
+    },
+    "quiet": {
+        "id": "quiet",
+        "label": "Quiet",
+        "surfaceStyle": "minimal",
+        "roundingBias": 1.15,
+        "borderWidth": 1,
+        "borderRole": "rule",
+        "horizonWarmth": 0.04,
+        "horizonGlow": 0.0,
+        "curveStyle": "smooth",
+        "durationScale": 1.05
+    },
+    "neo": {
+        "id": "neo",
+        "label": "Neo",
+        "surfaceStyle": "bezel",
+        "roundingBias": 0.75,
+        "borderWidth": 1,
+        "borderRole": "ruleStrong",
+        "horizonWarmth": 0.0,
+        "horizonGlow": 0.14,
+        "curveStyle": "snappy",
+        "durationScale": 0.85
+    },
+    "arcade": {
+        "id": "arcade",
+        "label": "Arcade",
+        "surfaceStyle": "pixel",
+        "roundingBias": 0.5,
+        "borderWidth": 2,
+        "borderRole": "ruleStrong",
+        "horizonWarmth": 0.06,
+        "horizonGlow": 0.28,
+        "curveStyle": "snappy",
+        "durationScale": 0.75
+    }
+};
+
+function normalizePersonality(name) {
+    if (typeof name !== "string")
+        return DEFAULT_PERSONALITY;
+    var key = name.trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(PERSONALITIES, key) ? key : DEFAULT_PERSONALITY;
 }
 
-function fadeDuration(name, reduced) {
-    return reduced ? Math.min(DURATION.quick, DURATION[name]) : DURATION[name];
+function personality(name) {
+    return PERSONALITIES[normalizePersonality(name)];
+}
+
+function radii(name) {
+    var bias = personality(name).roundingBias;
+    return {
+        "small": Math.max(1, Math.round(RADIUS.small * bias)),
+        "normal": Math.max(1, Math.round(RADIUS.normal * bias)),
+        "large": Math.max(1, Math.round(RADIUS.large * bias))
+    };
+}
+
+function borderWidth(name, highContrast) {
+    var w = personality(name).borderWidth;
+    return highContrast ? Math.max(1, w) : w;
+}
+
+function borderColor(sig, name, highContrast) {
+    if (highContrast)
+        return sig.ruleStrong;
+    var role = personality(name).borderRole;
+    return sig[role] || sig.rule;
+}
+
+function horizonWash(sig, name, highContrast, light) {
+    if (highContrast) {
+        return {
+            "active": false,
+            "top": alpha(sig.ground, 0),
+            "bottom": alpha(sig.ground, 0)
+        };
+    }
+    var p = personality(name);
+    var scale = light ? 0.45 : 1.0;
+    var warmth = p.horizonWarmth * scale;
+    var glow = p.horizonGlow * scale;
+    var topHex = p.id === "kawaii" ? sig.alert : sig.signal;
+    var bottomHex = p.id === "neo" ? sig.cue : sig.signal;
+    return {
+        "active": warmth > 0 || glow > 0,
+        "top": alpha(topHex, warmth * 0.45),
+        "bottom": alpha(bottomHex, glow * 0.6)
+    };
+}
+
+function curve(name, reduced, personalityName) {
+    var style = reduced ? "snappy" : personality(personalityName).curveStyle;
+    if (name === "settle") {
+        if (style === "snappy")
+            return CURVE.standard;
+        if (style === "lively")
+            return CURVE.settleLively;
+        return CURVE.settle;
+    }
+    if (name === "settleFast") {
+        if (style === "snappy")
+            return CURVE.standard;
+        if (style === "lively")
+            return CURVE.settleFastLively;
+        return CURVE.settleFast;
+    }
+    return CURVE[name] || CURVE.standard;
+}
+
+// Reduced motion: spatial animation collapses to 0 ms; opacity
+// cross-fades survive but are capped at 90 ms (RFC 0001 §3.6).
+function duration(name, reduced, personalityName) {
+    if (reduced)
+        return 0;
+    var base = DURATION[name];
+    if (personalityName === undefined)
+        return base;
+    return Math.round(base * personality(personalityName).durationScale);
+}
+
+function fadeDuration(name, reduced, personalityName) {
+    var base = personalityName === undefined
+        ? DURATION[name]
+        : Math.round(DURATION[name] * personality(personalityName).durationScale);
+    return reduced ? Math.min(DURATION.quick, base) : base;
 }
 
 // Colour helper: role colour at alpha (0..1) as #AARRGGBB.

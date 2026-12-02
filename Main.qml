@@ -39,6 +39,12 @@ Rectangle {
     property real accessibilityScale: largeText ? 1.5 : 1.0
     readonly property bool light: Signal.isLight(config.colorScheme || "auto", Qt.styleHints.colorScheme)
     readonly property var sig: Signal.palette(highContrast, light)
+    readonly property string personalityId: Signal.normalizePersonality(config.personality || "cozy")
+    readonly property var personality: Signal.personality(container.personalityId)
+    readonly property var personalityRadii: Signal.radii(container.personalityId)
+    readonly property int personalityBorderWidth: Signal.borderWidth(container.personalityId, container.highContrast)
+    readonly property color personalityBorderColor: Signal.borderColor(container.sig, container.personalityId, container.highContrast)
+    readonly property var horizonWash: Signal.horizonWash(container.sig, container.personalityId, container.highContrast, container.light)
     readonly property string lang: Strings.pick(config.language || "auto", Qt.locale().name)
     // Dates follow the system locale unless theme.conf forces a language
     // the system locale does not speak.
@@ -434,6 +440,29 @@ Rectangle {
         seed: config.backgroundSeed && config.backgroundSeed !== "" ? parseInt(config.backgroundSeed, 10) : container.seedFor(container.hostName + "/" + Qt.formatDate(new Date(), "yyyy-MM-dd"))
     }
 
+    // Personality horizon warmth/glow wash (static, off in High Contrast or over user media).
+    Rectangle {
+        id: horizonGlowWash
+
+        anchors.fill: parent
+        visible: !container.backdropShown && config.background != "plain" && !container.highContrast && container.horizonWash.active
+        Accessible.ignored: true
+        gradient: Gradient {
+            GradientStop {
+                position: 0.0
+                color: container.horizonWash.top
+            }
+            GradientStop {
+                position: 0.72
+                color: container.horizonWash.bottom
+            }
+            GradientStop {
+                position: 1.0
+                color: Signal.alpha(container.sig.ground, 0)
+            }
+        }
+    }
+
     Image {
         id: userImage
 
@@ -535,7 +564,7 @@ Rectangle {
 
                     Behavior on width {
                         NumberAnimation {
-                            duration: Signal.duration("scan", container.reducedMotion)
+                            duration: Signal.duration("scan", container.reducedMotion, container.personalityId)
                             easing.type: Easing.BezierSpline
                             easing.bezierCurve: Signal.CURVE.sweep
                         }
@@ -671,16 +700,16 @@ Rectangle {
         // Visual Language §11.2).
         Behavior on y {
             NumberAnimation {
-                duration: Signal.duration("long", container.reducedMotion)
+                duration: Signal.duration("long", container.reducedMotion, container.personalityId)
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: Signal.CURVE.enter
+                easing.bezierCurve: Signal.curve("enter", container.reducedMotion, container.personalityId)
             }
         }
         Behavior on opacity {
             NumberAnimation {
-                duration: Signal.fadeDuration("medium", container.reducedMotion)
+                duration: Signal.fadeDuration("medium", container.reducedMotion, container.personalityId)
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: Signal.CURVE.enter
+                easing.bezierCurve: Signal.curve("enter", container.reducedMotion, container.personalityId)
             }
         }
 
@@ -698,9 +727,9 @@ Rectangle {
 
             anchors.fill: parent
             color: container.sig.panel
-            radius: Signal.RADIUS.small
-            border.width: 1
-            border.color: container.highContrast ? container.sig.ruleStrong : container.sig.rule
+            radius: container.personalityRadii.small
+            border.width: container.personalityBorderWidth
+            border.color: container.personalityBorderColor
         }
 
         // Registration tick: the active module's leading top corner.
@@ -1346,8 +1375,8 @@ Rectangle {
         Rectangle {
             anchors.fill: parent
             color: container.sig.panel
-            radius: Signal.RADIUS.small
-            border.width: 1
+            radius: container.personalityRadii.small
+            border.width: container.personalityBorderWidth
             border.color: container.sig.ruleStrong
         }
 
