@@ -86,17 +86,37 @@ static bool isExperimentalSession(const DesktopSession &s)
 
 static int sessionPriority(const DesktopSession &s)
 {
-    const int base = isExperimentalSession(s) ? 5 : 0;
-    if (s.id.contains(QLatin1String("hornero"), Qt::CaseInsensitive)
-        || s.name.contains(QLatin1String("hornero"), Qt::CaseInsensitive))
+    const int base = isExperimentalSession(s) ? 50 : 0;
+    const bool isHornero = s.id.contains(QLatin1String("hornero"), Qt::CaseInsensitive)
+        || s.name.contains(QLatin1String("hornero"), Qt::CaseInsensitive);
+    if (isHornero) {
+        if (s.id.contains(QLatin1String("competitive-gaming"), Qt::CaseInsensitive)
+            || s.id.contains(QLatin1String("competitive_gaming"), Qt::CaseInsensitive)
+            || s.name.contains(QLatin1String("competitive gaming"), Qt::CaseInsensitive))
+            return base + 4;
+        if (s.id.contains(QLatin1String("gaming"), Qt::CaseInsensitive)
+            || s.name.contains(QLatin1String("gaming"), Qt::CaseInsensitive))
+            return base + 3;
+        if (s.id.contains(QLatin1String("niri"), Qt::CaseInsensitive)
+            || s.name.contains(QLatin1String("niri"), Qt::CaseInsensitive))
+            return base + 2;
+        if (s.id.contains(QLatin1String("hyprland"), Qt::CaseInsensitive)
+            || s.name.contains(QLatin1String("hyprland"), Qt::CaseInsensitive))
+            return base + 1;
         return base;
+    }
     if (s.id.contains(QLatin1String("hyprland"), Qt::CaseInsensitive)
         || s.name.contains(QLatin1String("hyprland"), Qt::CaseInsensitive))
-        return base + 1;
+        return base + 10;
     if (s.id.contains(QLatin1String("niri"), Qt::CaseInsensitive)
         || s.name.contains(QLatin1String("niri"), Qt::CaseInsensitive))
-        return base + 2;
-    return base + (s.type == QLatin1String("wayland") ? 3 : 4);
+        return base + 20;
+    if (s.id.contains(QLatin1String("gaming"), Qt::CaseInsensitive)
+        || s.name.contains(QLatin1String("gaming"), Qt::CaseInsensitive)
+        || s.id.contains(QLatin1String("gamescope"), Qt::CaseInsensitive)
+        || s.name.contains(QLatin1String("gamescope"), Qt::CaseInsensitive))
+        return base + (s.type == QLatin1String("wayland") ? 25 : 40);
+    return base + (s.type == QLatin1String("wayland") ? 30 : 40);
 }
 
 QVector<DesktopSession> discoverSessions(const QStringList &extraDirs, bool includeX11)

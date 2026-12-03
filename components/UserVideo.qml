@@ -19,6 +19,15 @@ Item {
 
     Accessible.ignored: true
 
+    onReducedMotionChanged: {
+        if (!ready)
+            return;
+        if (reducedMotion)
+            player.pause();
+        else
+            player.play();
+    }
+
     MediaPlayer {
         id: player
 

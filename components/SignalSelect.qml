@@ -19,7 +19,11 @@ FocusScope {
     property real fontScale: 1.0
     property bool opensUp: false
     property bool reducedMotion: false
+    property string personalityId: Signal.DEFAULT_PERSONALITY
+    property bool highContrast: false
     property string lang: "en"
+    readonly property var radii: Signal.radii(personalityId)
+    readonly property int borderWidth: Signal.borderWidth(personalityId, highContrast)
     readonly property int count: values.count
     readonly property string currentText: values.count > 0 && values.itemAt(Math.max(0, Math.min(index, values.count - 1))) ? values.itemAt(Math.max(0, Math.min(index, values.count - 1))).text : ""
     readonly property bool popupOpen: popup.open
@@ -68,13 +72,13 @@ FocusScope {
         id: well
         anchors.fill: parent
         color: popup.open || mouse.containsMouse ? select.sig.raised : select.sig.sunken
-        radius: Signal.RADIUS.small
-        border.width: 1
+        radius: select.radii.small
+        border.width: select.borderWidth
         border.color: select.activeFocus || popup.open ? select.sig.focus : select.sig.ruleStrong
 
         Behavior on color {
             ColorAnimation {
-                duration: Signal.fadeDuration("quick", select.reducedMotion)
+                duration: Signal.fadeDuration("quick", select.reducedMotion, select.personalityId)
             }
         }
 
@@ -130,7 +134,7 @@ FocusScope {
     Rectangle {
         anchors.fill: parent
         anchors.margins: -4
-        radius: Signal.RADIUS.small + 2
+        radius: select.radii.small + 2
         color: "transparent"
         border.width: 2
         border.color: select.sig.focus
@@ -186,6 +190,8 @@ FocusScope {
         currentIndex: select.index
         opensUp: select.opensUp
         reducedMotion: select.reducedMotion
+        personalityId: select.personalityId
+        highContrast: select.highContrast
         fontScale: select.fontScale
         trigger: select
         label: select.accessibleName

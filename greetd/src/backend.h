@@ -33,6 +33,11 @@ class Backend : public QObject {
     Q_PROPERTY(bool daemonConnected READ daemonConnected NOTIFY stateChanged)
     Q_PROPERTY(bool capsLock READ capsLock NOTIFY capsLockChanged)
     Q_PROPERTY(QString personality READ personality CONSTANT)
+    Q_PROPERTY(bool reducedMotion READ reducedMotion CONSTANT)
+    Q_PROPERTY(bool highContrast READ highContrast CONSTANT)
+    Q_PROPERTY(bool largeText READ largeText CONSTANT)
+    Q_PROPERTY(QString colorScheme READ colorScheme CONSTANT)
+    Q_PROPERTY(QString language READ language CONSTANT)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -51,6 +56,11 @@ public:
     bool daemonConnected() const;
     bool capsLock() const { return m_capsLock; }
     QString personality() const { return m_personality; }
+    bool reducedMotion() const { return m_reducedMotion; }
+    bool highContrast() const { return m_highContrast; }
+    bool largeText() const { return m_largeText; }
+    QString colorScheme() const { return m_colorScheme; }
+    QString language() const { return m_language; }
 
     Q_INVOKABLE void refreshCapsLock();
 
@@ -103,4 +113,9 @@ private:
     QVariantList m_sessions;
     int m_lastUserIndex = 0;
     QString m_personality = QStringLiteral("cozy");
+    bool m_reducedMotion = false;
+    bool m_highContrast = false;
+    bool m_largeText = false;
+    QString m_colorScheme = QStringLiteral("auto");
+    QString m_language = QStringLiteral("auto");
 };

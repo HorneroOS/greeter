@@ -21,9 +21,13 @@ Rectangle {
     property bool open: false
     property bool reducedMotion: false
     property real fontScale: 1.0
+    property string personalityId: Signal.DEFAULT_PERSONALITY
+    property bool highContrast: false
     property Item trigger: null
     property string label: ""
     property string lang: "en"
+    readonly property var radii: Signal.radii(personalityId)
+    readonly property int borderWidth: Signal.borderWidth(personalityId, highContrast)
 
     signal chosen(int index)
 
@@ -61,9 +65,9 @@ Rectangle {
 
     height: Math.min(view.contentHeight, 6 * 36 * fontScale) + 2
     color: sig.lifted
-    radius: Signal.RADIUS.small
+    radius: list.radii.small
     border.color: sig.ruleStrong
-    border.width: 1
+    border.width: list.borderWidth
     z: 50
     clip: true
     visible: opacity > 0
@@ -72,18 +76,18 @@ Rectangle {
         y: list.open ? 0 : (list.opensUp ? 6 : -6)
         Behavior on y {
             NumberAnimation {
-                duration: Signal.duration("settleFast", list.reducedMotion)
+                duration: Signal.duration("settleFast", list.reducedMotion, list.personalityId)
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: Signal.CURVE.settleFast
+                easing.bezierCurve: Signal.curve("settleFast", list.reducedMotion, list.personalityId)
             }
         }
     }
 
     Behavior on opacity {
         NumberAnimation {
-            duration: Signal.fadeDuration(list.open ? "short" : "quick", list.reducedMotion)
+            duration: Signal.fadeDuration(list.open ? "short" : "quick", list.reducedMotion, list.personalityId)
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: list.open ? Signal.CURVE.enter : Signal.CURVE.exit
+            easing.bezierCurve: Signal.curve(list.open ? "enter" : "exit", list.reducedMotion, list.personalityId)
         }
     }
 
@@ -111,6 +115,10 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         keyNavigationWraps: false
         highlightMoveDuration: 0
+        onActiveFocusChanged: {
+            if (!activeFocus && list.open)
+                list.hide(false);
+        }
 
         delegate: Rectangle {
             id: row
@@ -145,7 +153,7 @@ Rectangle {
                 color: "transparent"
                 border.width: 2
                 border.color: list.sig.focus
-                radius: Signal.RADIUS.small
+                radius: list.radii.small
                 visible: row.ListView.isCurrentItem && view.activeFocus
             }
 
@@ -172,7 +180,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: chipText.width + 2 * Signal.SPACING.smaller
                 height: Math.round(18 * list.fontScale)
-                radius: Signal.RADIUS.small
+                radius: list.radii.small
                 color: "transparent"
                 border.width: 1
                 border.color: list.sig.ruleStrong

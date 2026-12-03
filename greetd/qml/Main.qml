@@ -26,9 +26,11 @@ Window {
     color: sig.ground
     title: "HorneroOS"
 
-    property bool highContrast: false
-    property bool reducedMotion: false
-    readonly property bool light: Signal.isLight("auto", Qt.styleHints.colorScheme)
+    property bool highContrast: backend.highContrast
+    property bool largeText: backend.largeText
+    property bool reducedMotion: backend.reducedMotion
+    readonly property real accessibilityScale: largeText ? 1.5 : 1.0
+    readonly property bool light: Signal.isLight(backend.colorScheme || "auto", Qt.styleHints.colorScheme)
     readonly property var sig: Signal.palette(highContrast, light)
     readonly property string personalityId: Signal.normalizePersonality(backend.personality || "cozy")
     readonly property var personality: Signal.personality(personalityId)
@@ -36,10 +38,13 @@ Window {
     readonly property int personalityBorderWidth: Signal.borderWidth(personalityId, highContrast)
     readonly property color personalityBorderColor: Signal.borderColor(sig, personalityId, highContrast)
     readonly property var horizonWash: Signal.horizonWash(sig, personalityId, highContrast, light)
-    readonly property string lang: Strings.pick("auto", Qt.locale().name)
-    readonly property var loc: Qt.locale()
+    readonly property string lang: Strings.pick(backend.language || "auto", Qt.locale().name)
+    readonly property var loc: Strings.pick("auto", Qt.locale().name) === lang ? Qt.locale() : Qt.locale(lang === "es" ? "es_AR" : "en_US")
     readonly property real unit: Math.max(0.72, Math.min(2.0, Math.min(width / 1920, height / 1080)))
-    readonly property real s: Math.max(1.0, unit)
+    readonly property real typeUnit: Math.max(1.0, unit)
+    readonly property real s: typeUnit * accessibilityScale
+    readonly property real margin: Math.round(40 * unit)
+    property bool armed: root.reducedMotion
 
     property date now: new Date()
     property int channel: backend.lastUserIndex
@@ -335,15 +340,20 @@ Window {
 
         // ── Top rail: station ident + power ─────────────────────────────────
         Row {
+            id: identRow
             anchors {
                 top: parent.top
                 left: parent.left
-                right: parent.right
+                right: powerRow.left
             }
-            anchors.margins: Math.round(40 * unit)
+            anchors.topMargin: root.margin
+            anchors.leftMargin: root.margin
+            anchors.rightMargin: 16 * s
             spacing: 12 * s
+            clip: true
 
             Text {
+                id: brandTitle
                 text: "HorneroOS"
                 color: sig.ink
                 font {
@@ -355,24 +365,23 @@ Window {
             Text {
                 text: backend.hostname
                 color: sig.inkMuted
-                anchors.baseline: parent.children[0].baseline
+                anchors.baseline: brandTitle.baseline
+                width: Math.min(implicitWidth, Math.max(0, identRow.width - x))
+                elide: Text.ElideRight
                 font {
                     family: Signal.FONT_MONO
                     pixelSize: 12 * s
                 }
             }
-            Item {
-                width: 1
-                height: 1
-            } // spacer marker; real stretch below
         }
 
         Row {
+            id: powerRow
             anchors {
                 top: parent.top
                 right: parent.right
             }
-            anchors.margins: Math.round(40 * unit)
+            anchors.margins: root.margin
             spacing: 8 * s
 
             Repeater {
@@ -403,10 +412,15 @@ Window {
                     width: label.implicitWidth + 24 * s
                     height: 32 * s
                     radius: root.personalityRadii.small
-                    color: "transparent"
+                    color: powerMouse.pressed ? sig.lifted : (powerMouse.containsMouse ? sig.raised : "transparent")
                     border {
                         color: activeFocus ? sig.focus : root.personalityBorderColor
                         width: activeFocus ? 2 : root.personalityBorderWidth
+                    }
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Signal.fadeDuration("quick", root.reducedMotion, root.personalityId)
+                        }
                     }
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
@@ -436,89 +450,166 @@ Window {
                         id: label
                         anchors.centerIn: parent
                         text: modelData.label
-                        color: sig.inkMuted
+                        color: powerBtn.activeFocus || powerMouse.containsMouse ? sig.ink : sig.inkMuted
                         font {
                             family: Signal.FONT_SANS
                             pixelSize: 12 * s
                         }
                     }
                     MouseArea {
+                        id: powerMouse
                         anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
                         onClicked: root.requestPower(modelData.kind)
                     }
                 }
             }
         }
 
-        // ── Centre column: clock, greeting, sign-in module ──────────────────
-        Column {
-            anchors.centerIn: parent
-            width: Math.round(440 * s)
-            spacing: 14 * s
+        // ── Clock block & sign-in module (stacked or split on compact screens) ──
+        readonly property real railHeight: root.margin + 36 * root.s
+        readonly property real bottomRailHeight: root.margin + 18 * root.s
+        readonly property real stackGap: Math.round(24 * root.unit)
+        readonly property real availableHeight: height - railHeight - bottomRailHeight - 2 * Math.round(12 * root.unit)
+        readonly property real maxSplitClockWidth: Math.round(width * 0.42)
+        readonly property bool split: clockBlock.height + stackGap + signInCard.height > availableHeight
+        readonly property real stackTop: railHeight + Math.round(12 * root.unit) + Math.max(0, (availableHeight - clockBlock.height - stackGap - signInCard.height) / 2)
 
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: now.toLocaleTimeString(loc, "HH:mm")
-                color: sig.ink
-                font {
-                    family: Signal.FONT_DISPLAY
-                    pixelSize: 96 * s
-                    weight: Font.Medium
+        Item {
+            id: clockBlock
+
+            readonly property real cs: root.typeUnit * Math.min(root.accessibilityScale, 1.25)
+            readonly property string timeText: now.toLocaleTimeString(loc, "HH:mm")
+
+            width: surface.split ? Math.min(surface.maxSplitClockWidth, Math.max(clockColumn.implicitWidth, Math.round(320 * root.unit))) : Math.max(clockColumn.implicitWidth, Math.round(380 * root.unit))
+            height: clockColumn.implicitHeight
+            x: surface.split ? root.margin : Math.round((surface.width - width) / 2)
+            y: surface.split ? Math.round(surface.railHeight + (surface.height - surface.railHeight - surface.bottomRailHeight - height) / 2) : surface.stackTop
+
+            Column {
+                id: clockColumn
+                anchors.horizontalCenter: surface.split ? undefined : parent.horizontalCenter
+                spacing: Math.round(12 * clockBlock.cs)
+
+                Item {
+                    id: clockBox
+                    anchors.horizontalCenter: surface.split ? undefined : parent.horizontalCenter
+                    implicitWidth: clockText.implicitWidth
+                    implicitHeight: clockText.implicitHeight
+                    width: implicitWidth
+                    height: implicitHeight
+
+                    Item {
+                        width: root.armed ? clockBox.width : 0
+                        height: clockBox.height
+                        clip: true
+
+                        Behavior on width {
+                            NumberAnimation {
+                                duration: Signal.duration("scan", root.reducedMotion, root.personalityId)
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Signal.CURVE.sweep
+                            }
+                        }
+
+                        Text {
+                            id: clockText
+                            text: clockBlock.timeText
+                            color: sig.ink
+                            font {
+                                family: Signal.FONT_DISPLAY
+                                pixelSize: Math.round(96 * root.unit * Math.min(root.accessibilityScale, 1.25))
+                                weight: Font.Medium
+                                features: {
+                                    "tnum": 1
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    anchors.horizontalCenter: surface.split ? undefined : parent.horizontalCenter
+                    width: Math.round(56 * clockBlock.cs)
+                    height: 2
+                    color: sig.signal
+                }
+                Text {
+                    anchors.horizontalCenter: surface.split ? undefined : parent.horizontalCenter
+                    width: surface.split ? Math.min(implicitWidth, surface.maxSplitClockWidth) : implicitWidth
+                    wrapMode: surface.split ? Text.WordWrap : Text.NoWrap
+                    text: now.toLocaleDateString(loc, "dddd d MMMM").toUpperCase()
+                    color: sig.inkMuted
+                    font {
+                        family: Signal.FONT_MONO
+                        pixelSize: 12 * clockBlock.cs
+                        letterSpacing: 2
+                    }
+                }
+                Text {
+                    anchors.horizontalCenter: surface.split ? undefined : parent.horizontalCenter
+                    width: surface.split ? Math.min(implicitWidth, surface.maxSplitClockWidth) : implicitWidth
+                    wrapMode: surface.split ? Text.WordWrap : Text.NoWrap
+                    text: greeting()
+                    color: sig.inkMuted
+                    font {
+                        family: Signal.FONT_SANS
+                        pixelSize: 15 * clockBlock.cs
+                    }
                 }
             }
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: 56 * s
-                height: 2
-                color: sig.signal
-                opacity: 0.8
+        }
+
+        // Sign-in module.
+        Rectangle {
+            id: signInCard
+
+            readonly property bool compact: surface.availableHeight < Math.round(470 * root.s)
+            readonly property real cardPad: Math.round((compact ? 12 : 18) * root.s)
+            readonly property real maxCardWidth: surface.split ? Math.max(300, surface.width - 2 * root.margin - clockBlock.width - surface.stackGap) : surface.width - 2 * root.margin
+            readonly property real maxCardHeight: Math.max(220, surface.height - surface.railHeight - surface.bottomRailHeight - 2 * Math.round(10 * root.unit))
+            readonly property real restY: surface.split ? Math.max(surface.railHeight + Math.round(6 * root.unit), Math.round(surface.railHeight + (surface.height - surface.railHeight - surface.bottomRailHeight - height) / 2)) : surface.stackTop + clockBlock.height + surface.stackGap
+
+            width: Math.round(Math.min(440 * root.typeUnit * (root.largeText ? 1.25 : 1), maxCardWidth))
+            height: Math.min(module.implicitHeight + 2 * cardPad, maxCardHeight)
+            x: surface.split ? surface.width - root.margin - width : Math.round((surface.width - width) / 2)
+            y: restY + (root.armed ? 0 : 6)
+            opacity: root.armed ? 1 : 0
+            color: sig.panel
+            radius: root.personalityRadii.normal
+            border {
+                color: root.personalityBorderColor
+                width: root.personalityBorderWidth
             }
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: now.toLocaleDateString(loc, "dddd d MMMM").toUpperCase()
-                color: sig.inkMuted
-                font {
-                    family: Signal.FONT_MONO
-                    pixelSize: 12 * s
-                    letterSpacing: 2
+
+            Behavior on y {
+                NumberAnimation {
+                    duration: Signal.duration("long", root.reducedMotion, root.personalityId)
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Signal.curve("enter", root.reducedMotion, root.personalityId)
                 }
             }
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: greeting()
-                color: sig.inkMuted
-                font {
-                    family: Signal.FONT_SANS
-                    pixelSize: 15 * s
-                    italic: true
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Signal.fadeDuration("medium", root.reducedMotion, root.personalityId)
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Signal.curve("enter", root.reducedMotion, root.personalityId)
                 }
             }
 
-            Item {
-                width: 1
-                height: 18 * s
-            }
-
-            // Sign-in module.
-            Rectangle {
-                width: parent.width
-                height: module.implicitHeight + 36 * s
-                color: sig.panel
-                radius: root.personalityRadii.normal
-                border {
-                    color: root.personalityBorderColor
-                    width: root.personalityBorderWidth
-                }
+            Flickable {
+                anchors.fill: parent
+                anchors.margins: signInCard.cardPad
+                contentWidth: width
+                contentHeight: module.implicitHeight
+                interactive: contentHeight > height
+                clip: contentHeight > height
+                boundsBehavior: Flickable.StopAtBounds
 
                 Column {
                     id: module
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-                        top: parent.top
-                    }
-                    anchors.margins: 18 * s
-                    spacing: 12 * s
+                    width: parent.width
+                    spacing: Math.round((signInCard.compact ? 8 : 12) * s)
 
                     Text {
                         text: busy && currentUserLabel !== "" ? tr("authFor").arg(currentUserLabel) : tr("eyebrow.signIn")
@@ -532,6 +623,7 @@ Window {
 
                     // User channels (hidden while a conversation runs).
                     Flow {
+                        id: channelFlow
                         visible: !busy && backend.users.length > 0
                         width: parent.width
                         spacing: 8 * s
@@ -541,13 +633,18 @@ Window {
                             delegate: Rectangle {
                                 id: chBtn
                                 readonly property bool tuned: !otherSelected && root.channel === index
-                                width: chLabel.implicitWidth + 28 * s
+                                width: Math.min(channelFlow.width, Math.max(84 * s, chLabel.implicitWidth + 28 * s))
                                 height: 44 * s
                                 radius: root.personalityRadii.small
-                                color: tuned ? sig.signalWell : sig.raised
+                                color: tuned ? sig.signalWell : (chMouse.containsMouse ? sig.lifted : sig.raised)
                                 border {
                                     color: activeFocus ? sig.focus : (tuned ? sig.signal : root.personalityBorderColor)
                                     width: activeFocus ? 2 : root.personalityBorderWidth
+                                }
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: Signal.fadeDuration("quick", root.reducedMotion, root.personalityId)
+                                    }
                                 }
                                 activeFocusOnTab: true
                                 Accessible.role: Accessible.Button
@@ -591,6 +688,7 @@ Window {
                                 }
                                 Column {
                                     anchors.centerIn: parent
+                                    width: chBtn.width - 16 * s
                                     Text {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         text: tr("channel") + " " + String(index + 1).padStart(2, "0")
@@ -603,6 +701,8 @@ Window {
                                     Text {
                                         id: chLabel
                                         anchors.horizontalCenter: parent.horizontalCenter
+                                        width: Math.min(implicitWidth, parent.width)
+                                        elide: Text.ElideRight
                                         text: modelData.realName !== "" ? modelData.realName : modelData.name
                                         color: tuned ? sig.onSignalWell : sig.ink
                                         font {
@@ -612,7 +712,10 @@ Window {
                                     }
                                 }
                                 MouseArea {
+                                    id: chMouse
                                     anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         root.otherSelected = false;
                                         root.localError = "";
@@ -623,13 +726,18 @@ Window {
                         }
                         Rectangle {
                             id: otherChannel
-                            width: otherLabel.implicitWidth + 28 * s
+                            width: Math.min(channelFlow.width, otherLabel.implicitWidth + 28 * s)
                             height: 44 * s
                             radius: root.personalityRadii.small
-                            color: otherSelected ? sig.signalWell : sig.raised
+                            color: otherSelected ? sig.signalWell : (otherMouse.containsMouse ? sig.lifted : sig.raised)
                             border {
                                 color: activeFocus ? sig.focus : (otherSelected ? sig.signal : root.personalityBorderColor)
                                 width: activeFocus ? 2 : root.personalityBorderWidth
+                            }
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Signal.fadeDuration("quick", root.reducedMotion, root.personalityId)
+                                }
                             }
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
@@ -676,7 +784,10 @@ Window {
                                 }
                             }
                             MouseArea {
+                                id: otherMouse
                                 anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     root.otherSelected = true;
                                     root.localError = "";
@@ -843,6 +954,8 @@ Window {
                             lang: root.lang
                             fontScale: root.s
                             reducedMotion: root.reducedMotion
+                            personalityId: root.personalityId
+                            highContrast: root.highContrast
                             opensUp: true
                             eyebrow: root.tr("session")
                             accessibleName: root.tr("a11y.session")
@@ -897,10 +1010,15 @@ Window {
                             width: parent.width - (busy ? 108 * s : 0)
                             height: 42 * s
                             radius: root.personalityRadii.small
-                            color: (noSessions || !backend.daemonConnected) ? sig.raised : sig.signal
+                            color: (noSessions || !backend.daemonConnected) ? sig.raised : (loginMouse.pressed ? Qt.darker(sig.signal, 1.12) : (loginMouse.containsMouse ? Qt.lighter(sig.signal, 1.06) : sig.signal))
                             border {
                                 color: activeFocus ? sig.focus : "transparent"
                                 width: activeFocus ? 2 : 0
+                            }
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Signal.fadeDuration("quick", root.reducedMotion, root.personalityId)
+                                }
                             }
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
@@ -943,7 +1061,10 @@ Window {
                                 }
                             }
                             MouseArea {
+                                id: loginMouse
                                 anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
                                 onClicked: root.primaryAction()
                             }
                         }
@@ -953,10 +1074,15 @@ Window {
                             width: 100 * s
                             height: 42 * s
                             radius: root.personalityRadii.small
-                            color: "transparent"
+                            color: cancelMouse.pressed ? sig.lifted : (cancelMouse.containsMouse ? sig.raised : "transparent")
                             border {
                                 color: activeFocus ? sig.focus : root.personalityBorderColor
                                 width: activeFocus ? 2 : root.personalityBorderWidth
+                            }
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Signal.fadeDuration("quick", root.reducedMotion, root.personalityId)
+                                }
                             }
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
@@ -992,7 +1118,10 @@ Window {
                                 }
                             }
                             MouseArea {
+                                id: cancelMouse
                                 anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
                                 onClicked: backend.cancel()
                             }
                         }
@@ -1007,7 +1136,7 @@ Window {
                 bottom: parent.bottom
                 right: parent.right
             }
-            anchors.margins: Math.round(40 * unit)
+            anchors.margins: root.margin
             text: "HORNERO SIGNAL · GREETD"
             color: sig.inkMuted
             font {
@@ -1021,7 +1150,7 @@ Window {
         Rectangle {
             visible: pendingPower !== ""
             anchors.fill: parent
-            color: Qt.rgba(0, 0, 0, 0.55)
+            color: Signal.alpha(sig.scrim, light ? 0.35 : 0.55)
             Accessible.role: Accessible.Dialog
             Accessible.name: tr("a11y.confirm")
             MouseArea {
@@ -1070,10 +1199,15 @@ Window {
                             width: 110 * s
                             height: 36 * s
                             radius: root.personalityRadii.small
-                            color: "transparent"
+                            color: confirmCancelMouse.pressed ? sig.lifted : (confirmCancelMouse.containsMouse ? sig.raised : "transparent")
                             border {
                                 color: activeFocus ? sig.focus : root.personalityBorderColor
                                 width: activeFocus ? 2 : root.personalityBorderWidth
+                            }
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Signal.fadeDuration("quick", root.reducedMotion, root.personalityId)
+                                }
                             }
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
@@ -1110,7 +1244,10 @@ Window {
                                 }
                             }
                             MouseArea {
+                                id: confirmCancelMouse
                                 anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
                                 onClicked: root.cancelPower()
                             }
                         }
@@ -1119,10 +1256,15 @@ Window {
                             width: 110 * s
                             height: 36 * s
                             radius: root.personalityRadii.small
-                            color: sig.alert
+                            color: confirmActionMouse.pressed ? Qt.darker(sig.alert, 1.12) : (confirmActionMouse.containsMouse ? Qt.lighter(sig.alert, 1.06) : sig.alert)
                             border {
                                 color: activeFocus ? sig.focus : "transparent"
                                 width: activeFocus ? 2 : 0
+                            }
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Signal.fadeDuration("quick", root.reducedMotion, root.personalityId)
+                                }
                             }
                             activeFocusOnTab: true
                             Accessible.role: Accessible.Button
@@ -1160,7 +1302,10 @@ Window {
                                 }
                             }
                             MouseArea {
+                                id: confirmActionMouse
                                 anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
                                 onClicked: root.runPower(root.pendingPower)
                             }
                         }
@@ -1181,8 +1326,18 @@ Window {
         }
     }
 
+    Timer {
+        id: armTimer
+        interval: 60
+        onTriggered: root.armed = true
+    }
+
     Component.onCompleted: {
         rebuildSessionChoices();
         focusPromptStart();
+        if (root.reducedMotion)
+            root.armed = true;
+        else
+            armTimer.start();
     }
 }

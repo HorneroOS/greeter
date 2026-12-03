@@ -364,16 +364,17 @@ function curve(name, reduced, personalityName) {
 function duration(name, reduced, personalityName) {
     if (reduced)
         return 0;
-    var base = DURATION[name];
+    var base = DURATION[name] !== undefined ? DURATION[name] : DURATION.quick;
     if (personalityName === undefined)
         return base;
     return Math.round(base * personality(personalityName).durationScale);
 }
 
 function fadeDuration(name, reduced, personalityName) {
+    var raw = DURATION[name] !== undefined ? DURATION[name] : DURATION.quick;
     var base = personalityName === undefined
-        ? DURATION[name]
-        : Math.round(DURATION[name] * personality(personalityName).durationScale);
+        ? raw
+        : Math.round(raw * personality(personalityName).durationScale);
     return reduced ? Math.min(DURATION.quick, base) : base;
 }
 

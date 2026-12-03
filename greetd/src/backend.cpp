@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QEvent>
 #include <QFile>
+#include <QHash>
 #include <QHostInfo>
 #include <QKeyEvent>
 #include <QTextStream>
@@ -28,11 +29,38 @@ QString normalizePersonality(const QString &raw)
     return QStringLiteral("cozy");
 }
 
-QString readPersonalityFromConfig(const QString &path)
+QString normalizeColorScheme(const QString &raw)
 {
+    const QString key = raw.trimmed().toLower();
+    if (key == QLatin1String("day") || key == QLatin1String("night"))
+        return key;
+    return QStringLiteral("auto");
+}
+
+QString normalizeLanguage(const QString &raw)
+{
+    const QString key = raw.trimmed().toLower();
+    if (key == QLatin1String("en") || key == QLatin1String("es"))
+        return key;
+    return QStringLiteral("auto");
+}
+
+bool parseBool(const QString &raw, bool fallback = false)
+{
+    const QString key = raw.trimmed().toLower();
+    if (key == QLatin1String("true") || key == QLatin1String("1") || key == QLatin1String("yes"))
+        return true;
+    if (key == QLatin1String("false") || key == QLatin1String("0") || key == QLatin1String("no"))
+        return false;
+    return fallback;
+}
+
+QHash<QString, QString> readConfigFile(const QString &path)
+{
+    QHash<QString, QString> values;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
-        return {};
+        return values;
     QTextStream in(&file);
     while (!in.atEnd()) {
         const QString line = in.readLine().trimmed();
@@ -41,36 +69,79 @@ QString readPersonalityFromConfig(const QString &path)
         const int eq = line.indexOf('=');
         if (eq < 1)
             continue;
-        if (line.left(eq).trimmed() == QLatin1String("personality")) {
-            QString value = line.mid(eq + 1).trimmed();
-            if (value.size() >= 2 && ((value.startsWith('"') && value.endsWith('"'))
-                                      || (value.startsWith('\'') && value.endsWith('\'')))) {
-                value = value.mid(1, value.size() - 2);
-            }
-            return value;
+        const QString key = line.left(eq).trimmed();
+        QString value = line.mid(eq + 1).trimmed();
+        if (value.size() >= 2 && ((value.startsWith('"') && value.endsWith('"'))
+                                  || (value.startsWith('\'') && value.endsWith('\'')))) {
+            value = value.mid(1, value.size() - 2);
         }
+        if (!key.isEmpty() && !values.contains(key))
+            values.insert(key, value);
+    }
+    return values;
+}
+
+struct GreeterSettings {
+    QString personality = QStringLiteral("cozy");
+    bool reducedMotion = false;
+    bool highContrast = false;
+    bool largeText = false;
+    QString colorScheme = QStringLiteral("auto");
+    QString language = QStringLiteral("auto");
+};
+
+QString pickSetting(const char *envName, const QList<QHash<QString, QString>> &configs, const QString &key)
+{
+    const QString envVal = qEnvironmentVariable(envName).trimmed();
+    if (!envVal.isEmpty())
+        return envVal;
+    for (const auto &cfg : configs) {
+        const QString raw = cfg.value(key).trimmed();
+        if (!raw.isEmpty())
+            return raw;
     }
     return {};
 }
 
-QString loadPersonality()
+GreeterSettings loadGreeterSettings()
 {
-    const QString envVal = qEnvironmentVariable("HORNERO_GREETER_PERSONALITY").trimmed();
-    if (!envVal.isEmpty())
-        return normalizePersonality(envVal);
-
     QStringList candidates;
     const QString customCfg = qEnvironmentVariable("HORNERO_GREETER_CONFIG").trimmed();
     if (!customCfg.isEmpty())
         candidates << customCfg;
     candidates << QStringLiteral("/etc/greetd/hornero-greeter.conf")
                << QStringLiteral("/etc/hornero/greeter.conf");
-    for (const QString &path : candidates) {
-        const QString raw = readPersonalityFromConfig(path).trimmed();
-        if (!raw.isEmpty())
-            return normalizePersonality(raw);
-    }
-    return QStringLiteral("cozy");
+
+    QList<QHash<QString, QString>> configs;
+    for (const QString &path : candidates)
+        configs.append(readConfigFile(path));
+
+    GreeterSettings out;
+    const QString pers = pickSetting("HORNERO_GREETER_PERSONALITY", configs, QStringLiteral("personality"));
+    if (!pers.isEmpty())
+        out.personality = normalizePersonality(pers);
+
+    const QString rm = pickSetting("HORNERO_GREETER_REDUCED_MOTION", configs, QStringLiteral("reducedMotion"));
+    if (!rm.isEmpty())
+        out.reducedMotion = parseBool(rm, false);
+
+    const QString hc = pickSetting("HORNERO_GREETER_HIGH_CONTRAST", configs, QStringLiteral("highContrast"));
+    if (!hc.isEmpty())
+        out.highContrast = parseBool(hc, false);
+
+    const QString lt = pickSetting("HORNERO_GREETER_LARGE_TEXT", configs, QStringLiteral("largeText"));
+    if (!lt.isEmpty())
+        out.largeText = parseBool(lt, false);
+
+    const QString cs = pickSetting("HORNERO_GREETER_COLOR_SCHEME", configs, QStringLiteral("colorScheme"));
+    if (!cs.isEmpty())
+        out.colorScheme = normalizeColorScheme(cs);
+
+    const QString lang = pickSetting("HORNERO_GREETER_LANGUAGE", configs, QStringLiteral("language"));
+    if (!lang.isEmpty())
+        out.language = normalizeLanguage(lang);
+
+    return out;
 }
 
 struct CapsLockProbe {
@@ -97,7 +168,13 @@ CapsLockProbe probeSysfsCapsLock()
 
 Backend::Backend(QObject *parent) : QObject(parent)
 {
-    m_personality = loadPersonality();
+    const GreeterSettings settings = loadGreeterSettings();
+    m_personality = settings.personality;
+    m_reducedMotion = settings.reducedMotion;
+    m_highContrast = settings.highContrast;
+    m_largeText = settings.largeText;
+    m_colorScheme = settings.colorScheme;
+    m_language = settings.language;
     m_capsLock = probeSysfsCapsLock().active;
     if (QCoreApplication::instance())
         QCoreApplication::instance()->installEventFilter(this);

@@ -243,6 +243,77 @@ def test_greetd_offscreen_has_zero_binding_loops(tmp_path, personality):
     assert proc.returncode == 0, proc.stderr
     assert shot.is_file() and shot.stat().st_size > 0
     assert "Binding loop detected" not in proc.stderr, proc.stderr
+
+
+def test_all_personalities_and_modes_respect_reduced_motion_caps():
+    res = _eval_signal(
+        "({"
+        "keys: Object.keys(ctx.DURATION),"
+        "modes: ['night', 'day', 'contrast'].map(mode => ({"
+        "  mode,"
+        "  sig: mode === 'contrast' ? ctx.palette(true, false) : ctx.palette(false, mode === 'day'),"
+        "  personalities: ctx.PERSONALITY_IDS.map(pid => ({"
+        "    pid,"
+        "    radii: ctx.radii(pid),"
+        "    bw: ctx.borderWidth(pid, mode === 'contrast'),"
+        "    bc: ctx.borderColor(mode === 'contrast' ? ctx.CONTRAST : (mode === 'day' ? ctx.DAY : ctx.NIGHT), pid, mode === 'contrast'),"
+        "    durations: Object.keys(ctx.DURATION).map(k => ({"
+        "      k,"
+        "      spatial: ctx.duration(k, true, pid),"
+        "      fade: ctx.fadeDuration(k, true, pid),"
+        "      fullFade: ctx.fadeDuration(k, false, pid)"
+        "    }))"
+        "  }))"
+        "}))"
+        "})"
+    )
+    for m in res["modes"]:
+        for p in m["personalities"]:
+            assert 1 <= p["radii"]["small"] < p["radii"]["normal"] < p["radii"]["large"], (m["mode"], p["pid"])
+            assert p["bw"] >= 1
+            if m["mode"] == "contrast":
+                assert p["bc"] == m["sig"]["ruleStrong"]
+            for d in p["durations"]:
+                assert d["spatial"] == 0, (m["mode"], p["pid"], d["k"])
+                assert 0 < d["fade"] <= 90, (m["mode"], p["pid"], d["k"])
+                assert d["fullFade"] > 0, (m["mode"], p["pid"], d["k"])
+
+
+def test_sddm_components_wire_personality_and_high_contrast():
+    for comp in ("ChannelStrip.qml", "ChoiceList.qml", "SignalButton.qml", "SignalField.qml", "SignalSelect.qml"):
+        text = (REPO_ROOT / "components" / comp).read_text(encoding="utf-8")
+        assert "property string personalityId" in text, comp
+        assert "property bool highContrast" in text, comp
+        for call in re.findall(r"Signal\.(?:duration|fadeDuration)\([^)]*\)", text):
+            assert "personalityId" in call, (comp, call)
+
+
+@pytest.mark.skipif(
+    not GREETD_BIN.exists(),
+    reason="greetd binary not built (cmake -S greetd -B greetd/build)",
+)
+@pytest.mark.parametrize(
+    "extra_env",
+    [
+        {"HORNERO_GREETER_PERSONALITY": "arcade", "HORNERO_GREETER_REDUCED_MOTION": "true", "HORNERO_GREETER_COLOR_SCHEME": "day"},
+        {"HORNERO_GREETER_PERSONALITY": "kawaii", "HORNERO_GREETER_HIGH_CONTRAST": "true", "HORNERO_GREETER_LARGE_TEXT": "true"},
+        {"HORNERO_GREETER_PERSONALITY": "quiet", "HORNERO_GREETER_REDUCED_MOTION": "true", "HORNERO_GREETER_LANGUAGE": "es"},
+    ],
+)
+def test_greetd_offscreen_accessibility_and_reduced_motion_modes(tmp_path, extra_env):
+    shot = tmp_path / "greetd-a11y.png"
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", **extra_env}
+    proc = subprocess.run(
+        [str(GREETD_BIN), "--screenshot", str(shot)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert shot.is_file() and shot.stat().st_size > 0
+    assert "Binding loop detected" not in proc.stderr, proc.stderr
+    assert "QQmlApplicationEngine failed to load component" not in proc.stderr, proc.stderr
     assert "QQmlApplicationEngine failed to load component" not in proc.stderr, proc.stderr
 
 
@@ -267,3 +338,74 @@ def test_greetd_reads_optional_config_file(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert shot.is_file() and shot.stat().st_size > 0
     assert "Binding loop detected" not in proc.stderr, proc.stderr
+
+
+def test_all_personalities_and_modes_respect_reduced_motion_caps():
+    res = _eval_signal(
+        "({"
+        "keys: Object.keys(ctx.DURATION),"
+        "modes: ['night', 'day', 'contrast'].map(mode => ({"
+        "  mode,"
+        "  sig: mode === 'contrast' ? ctx.palette(true, false) : ctx.palette(false, mode === 'day'),"
+        "  personalities: ctx.PERSONALITY_IDS.map(pid => ({"
+        "    pid,"
+        "    radii: ctx.radii(pid),"
+        "    bw: ctx.borderWidth(pid, mode === 'contrast'),"
+        "    bc: ctx.borderColor(mode === 'contrast' ? ctx.CONTRAST : (mode === 'day' ? ctx.DAY : ctx.NIGHT), pid, mode === 'contrast'),"
+        "    durations: Object.keys(ctx.DURATION).map(k => ({"
+        "      k,"
+        "      spatial: ctx.duration(k, true, pid),"
+        "      fade: ctx.fadeDuration(k, true, pid),"
+        "      fullFade: ctx.fadeDuration(k, false, pid)"
+        "    }))"
+        "  }))"
+        "}))"
+        "})"
+    )
+    for m in res["modes"]:
+        for p in m["personalities"]:
+            assert 1 <= p["radii"]["small"] < p["radii"]["normal"] < p["radii"]["large"], (m["mode"], p["pid"])
+            assert p["bw"] >= 1
+            if m["mode"] == "contrast":
+                assert p["bc"] == m["sig"]["ruleStrong"]
+            for d in p["durations"]:
+                assert d["spatial"] == 0, (m["mode"], p["pid"], d["k"])
+                assert 0 < d["fade"] <= 90, (m["mode"], p["pid"], d["k"])
+                assert d["fullFade"] > 0, (m["mode"], p["pid"], d["k"])
+
+
+def test_sddm_components_wire_personality_and_high_contrast():
+    for comp in ("ChannelStrip.qml", "ChoiceList.qml", "SignalButton.qml", "SignalField.qml", "SignalSelect.qml"):
+        text = (REPO_ROOT / "components" / comp).read_text(encoding="utf-8")
+        assert "property string personalityId" in text, comp
+        assert "property bool highContrast" in text, comp
+        for call in re.findall(r"Signal\.(?:duration|fadeDuration)\([^)]*\)", text):
+            assert "personalityId" in call, (comp, call)
+
+
+@pytest.mark.skipif(
+    not GREETD_BIN.exists(),
+    reason="greetd binary not built (cmake -S greetd -B greetd/build)",
+)
+@pytest.mark.parametrize(
+    "extra_env",
+    [
+        {"HORNERO_GREETER_PERSONALITY": "arcade", "HORNERO_GREETER_REDUCED_MOTION": "true", "HORNERO_GREETER_COLOR_SCHEME": "day"},
+        {"HORNERO_GREETER_PERSONALITY": "kawaii", "HORNERO_GREETER_HIGH_CONTRAST": "true", "HORNERO_GREETER_LARGE_TEXT": "true"},
+        {"HORNERO_GREETER_PERSONALITY": "quiet", "HORNERO_GREETER_REDUCED_MOTION": "true", "HORNERO_GREETER_LANGUAGE": "es"},
+    ],
+)
+def test_greetd_offscreen_accessibility_and_reduced_motion_modes(tmp_path, extra_env):
+    shot = tmp_path / "greetd-a11y.png"
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", **extra_env}
+    proc = subprocess.run(
+        [str(GREETD_BIN), "--screenshot", str(shot)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert shot.is_file() and shot.stat().st_size > 0
+    assert "Binding loop detected" not in proc.stderr, proc.stderr
+    assert "QQmlApplicationEngine failed to load component" not in proc.stderr, proc.stderr
