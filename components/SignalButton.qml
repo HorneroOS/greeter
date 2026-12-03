@@ -18,8 +18,12 @@ FocusScope {
     property bool showLabel: true
     property real fontScale: 1.0
     property bool reducedMotion: false
+    property string personalityId: Signal.DEFAULT_PERSONALITY
+    property bool highContrast: false
     property string accessibleName: text
     property string accessibleDescription: ""
+    readonly property var radii: Signal.radii(personalityId)
+    readonly property int borderWidth: Signal.borderWidth(personalityId, highContrast)
     readonly property bool hovered: mouse.containsMouse
     readonly property bool pressed: mouse.pressed
 
@@ -42,7 +46,7 @@ FocusScope {
     Rectangle {
         id: face
         anchors.fill: parent
-        radius: Signal.RADIUS.small
+        radius: button.radii.small
         color: {
             if (button.primary && !button.enabled)
                 return button.sig.raised;
@@ -54,12 +58,12 @@ FocusScope {
         }
         // Quiet buttons are rail segments (Signal Visual Language §4, §8):
         // no boundary at rest, raised on hover, lifted when pressed.
-        border.width: button.checked || (button.primary && !button.enabled) ? 1 : 0
-        border.color: button.checked ? button.sig.signal : button.sig.rule
+        border.width: button.checked || (button.primary && !button.enabled) ? button.borderWidth : 0
+        border.color: button.checked ? button.sig.signal : (button.highContrast ? button.sig.ruleStrong : button.sig.rule)
 
         Behavior on color {
             ColorAnimation {
-                duration: Signal.fadeDuration("quick", button.reducedMotion)
+                duration: Signal.fadeDuration("quick", button.reducedMotion, button.personalityId)
             }
         }
     }
@@ -92,7 +96,7 @@ FocusScope {
     Rectangle {
         anchors.fill: parent
         anchors.margins: -4
-        radius: Signal.RADIUS.small + 2
+        radius: button.radii.small + 2
         color: "transparent"
         border.width: 2
         border.color: button.sig.focus

@@ -25,6 +25,11 @@ FocusScope {
     property int currentIndex: 0
     property real fontScale: 1.0
     property bool reducedMotion: false
+    property string personalityId: Signal.DEFAULT_PERSONALITY
+    property bool highContrast: false
+    readonly property var radii: Signal.radii(personalityId)
+    readonly property int borderWidth: Signal.borderWidth(personalityId, highContrast)
+    readonly property color borderColor: Signal.borderColor(sig, personalityId, highContrast)
     readonly property int count: users.length + (allowOther ? 1 : 0)
     readonly property bool otherSelected: allowOther && currentIndex === users.length
     // Tiles share the strip width up to 116 px each (scaled); past a
@@ -107,9 +112,9 @@ FocusScope {
 
         Behavior on contentX {
             NumberAnimation {
-                duration: Signal.duration("short", strip.reducedMotion)
+                duration: Signal.duration("short", strip.reducedMotion, strip.personalityId)
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: Signal.CURVE.standard
+                easing.bezierCurve: Signal.curve("standard", strip.reducedMotion, strip.personalityId)
             }
         }
 
@@ -133,14 +138,14 @@ FocusScope {
 
                     width: strip.tileWidth
                     height: strip.tileHeight
-                    radius: Signal.RADIUS.small
+                    radius: strip.radii.small
                     color: tunedIn ? strip.sig.signalWell : (hover.containsMouse ? strip.sig.raised : strip.sig.sunken)
-                    border.width: 1
-                    border.color: tunedIn ? strip.sig.signal : strip.sig.rule
+                    border.width: tile.tunedIn ? Math.max(1, strip.borderWidth) : strip.borderWidth
+                    border.color: tunedIn ? strip.sig.signal : strip.borderColor
 
                     Behavior on color {
                         ColorAnimation {
-                            duration: Signal.fadeDuration("quick", strip.reducedMotion)
+                            duration: Signal.fadeDuration("quick", strip.reducedMotion, strip.personalityId)
                         }
                     }
 
@@ -193,7 +198,7 @@ FocusScope {
                         anchors.topMargin: Math.round(6 * strip.fontScale)
                         width: Math.round(30 * strip.fontScale)
                         height: width
-                        radius: Signal.RADIUS.small
+                        radius: strip.radii.small
                         color: strip.sig.base
                         border.width: 1
                         border.color: tile.tunedIn ? strip.sig.signal : strip.sig.ruleStrong
@@ -250,7 +255,7 @@ FocusScope {
                     Rectangle {
                         anchors.fill: parent
                         anchors.margins: -4
-                        radius: Signal.RADIUS.small + 2
+                        radius: strip.radii.small + 2
                         color: "transparent"
                         border.width: 2
                         border.color: strip.sig.focus

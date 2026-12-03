@@ -190,3 +190,28 @@ def test_session_priority_wayland_before_x11_and_experimental_last(tmp_path):
 
     sessions = _list_sessions(tmp_path, include_x11=True)
     assert [s["id"] for s in sessions] == ["sway", "openbox", "hornero-experimental", "00-experimental-x11"]
+
+
+def test_session_priority_hornero_hyprland_niri_and_gaming_parity(tmp_path):
+    _write_session(tmp_path, "wayland-sessions", "hornero-gaming-session.desktop", "HorneroOS Gaming Session (Experimental)")
+    _write_session(tmp_path, "wayland-sessions", "hornero-competitive-gaming.desktop", "HorneroOS Competitive Gaming")
+    _write_session(tmp_path, "wayland-sessions", "hornero-gaming.desktop", "HorneroOS Gaming")
+    _write_session(tmp_path, "wayland-sessions", "hornero-niri.desktop", "HorneroOS (Niri)")
+    _write_session(tmp_path, "wayland-sessions", "hornero-hyprland.desktop", "HorneroOS (Hyprland)")
+    _write_session(tmp_path, "wayland-sessions", "hornero-desktop.desktop", "HorneroOS Desktop")
+    _write_session(tmp_path, "wayland-sessions", "gamescope.desktop", "Gamescope")
+    _write_session(tmp_path, "wayland-sessions", "niri.desktop", "Niri")
+    _write_session(tmp_path, "wayland-sessions", "hyprland.desktop", "Hyprland")
+
+    sessions = _list_sessions(tmp_path)
+    assert [s["id"] for s in sessions] == [
+        "hornero-desktop",
+        "hornero-hyprland",
+        "hornero-niri",
+        "hornero-gaming",
+        "hornero-competitive-gaming",
+        "hyprland",
+        "niri",
+        "gamescope",
+        "hornero-gaming-session",
+    ]

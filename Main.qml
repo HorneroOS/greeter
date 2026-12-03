@@ -242,8 +242,8 @@ Rectangle {
     // ── Users: mirrored into rows so channels and fixtures read alike ───
     function syncUsers() {
         var rows = [];
-        for (var i = 0; i < userMirror.count; i++) {
-            var it = userMirror.itemAt(i);
+        for (let i = 0; i < userMirror.count; i++) {
+            const it = userMirror.itemAt(i);
             if (it)
                 rows.push({
                     "name": it.name,
@@ -253,7 +253,7 @@ Rectangle {
         }
         container.userRows = rows;
         var last = -1;
-        for (var j = 0; j < rows.length; j++) {
+        for (let j = 0; j < rows.length; j++) {
             if (rows[j].name === container.lastUser)
                 last = j;
         }
@@ -311,12 +311,23 @@ Rectangle {
         var base = row.experimental ? 5 : 0;
         var id = row.id || "";
         var name = row.name || "";
-        if (/hornero/i.test(id) || /hornero/i.test(name))
+        if (/hornero/i.test(id) || /hornero/i.test(name)) {
+            if (/competitive[-_\s]?gaming/i.test(id) || /competitive[-_\s]?gaming/i.test(name))
+                return base + 0.4;
+            if (/gaming/i.test(id) || /gaming/i.test(name))
+                return base + 0.3;
+            if (/niri/i.test(id) || /niri/i.test(name))
+                return base + 0.2;
+            if (/hyprland/i.test(id) || /hyprland/i.test(name))
+                return base + 0.1;
             return base;
+        }
         if (/hyprland/i.test(id) || /hyprland/i.test(name))
             return base + 1;
         if (/niri/i.test(id) || /niri/i.test(name))
             return base + 2;
+        if (/gaming|gamescope/i.test(id) || /gaming|gamescope/i.test(name))
+            return base + (row.x11 ? 4 : 2.5);
         return base + (row.x11 ? 4 : 3);
     }
 
@@ -329,7 +340,7 @@ Rectangle {
         });
         sessionChoices.clear();
         var last = -1;
-        for (var i = 0; i < rows.length; i++) {
+        for (let i = 0; i < rows.length; i++) {
             sessionChoices.append({
                 "name": rows[i].name,
                 "source": rows[i].source,
@@ -345,6 +356,7 @@ Rectangle {
         id: sessionMirror
 
         model: container.sessionSource
+        onModelChanged: container.sessionRows = []
         delegate: Item {
             required property int index
             required property var model
@@ -420,7 +432,7 @@ Rectangle {
 
     function seedFor(text) {
         var h = 2166136261;
-        for (var i = 0; i < text.length; i++) {
+        for (let i = 0; i < text.length; i++) {
             h ^= text.charCodeAt(i);
             h = Math.imul(h, 16777619) >>> 0;
         }
@@ -437,7 +449,10 @@ Rectangle {
         reducedMotion: container.reducedMotion
         ambient: config.backgroundMotion != "false" && container.isPrimary
         // A new sky each day, unique per machine; pinned by backgroundSeed.
-        seed: config.backgroundSeed && config.backgroundSeed !== "" ? parseInt(config.backgroundSeed, 10) : container.seedFor(container.hostName + "/" + Qt.formatDate(new Date(), "yyyy-MM-dd"))
+        seed: {
+            const parsed = config.backgroundSeed && config.backgroundSeed !== "" ? parseInt(config.backgroundSeed, 10) : NaN;
+            return !isNaN(parsed) ? parsed : container.seedFor(container.hostName + "/" + Qt.formatDate(new Date(), "yyyy-MM-dd"));
+        }
     }
 
     // Personality horizon warmth/glow wash (static, off in High Contrast or over user media).
@@ -516,8 +531,10 @@ Rectangle {
     // ── Clock block (the lock screen's clock, greeting and accent) ──────
 
     readonly property real railHeight: topRail.visible ? topRail.height : 0
+    readonly property real bottomHeight: bottomRail.visible ? bottomRail.height : 0
     readonly property real stackGap: Math.round(28 * unit)
-    readonly property real availableHeight: height - railHeight - bottomRail.height - 2 * Math.round(16 * unit)
+    readonly property real availableHeight: height - railHeight - bottomHeight - 2 * Math.round(16 * unit)
+    readonly property real maxSplitClockWidth: Math.round(container.width * 0.42)
     // Stacked (lock-like centre column) when it fits; otherwise the clock
     // moves to the leading side and the module to the trailing side.
     readonly property bool split: clockBlock.height + stackGap + login_container.height > availableHeight
@@ -531,10 +548,10 @@ Rectangle {
         readonly property int colon: timeText.indexOf(":")
 
         visible: container.isPrimary && !(container.virtualKeyboardVisible && !container.split)
-        width: Math.max(clockColumn.implicitWidth, Math.round(420 * container.unit))
+        width: container.split ? Math.min(container.maxSplitClockWidth, Math.max(clockColumn.implicitWidth, Math.round(380 * container.unit))) : Math.max(clockColumn.implicitWidth, Math.round(420 * container.unit))
         height: clockColumn.implicitHeight
         x: container.split ? container.margin : Math.round((container.width - width) / 2)
-        y: container.split ? Math.round(container.railHeight + (container.height - container.railHeight - bottomRail.height - height) / 2) : container.stackTop
+        y: container.split ? Math.round(container.railHeight + (container.height - container.railHeight - container.bottomHeight - height) / 2) : container.stackTop
 
         Column {
             id: clockColumn
@@ -639,6 +656,8 @@ Rectangle {
 
             Text {
                 anchors.horizontalCenter: container.split ? undefined : parent.horizontalCenter
+                width: container.split ? Math.min(implicitWidth, container.maxSplitClockWidth) : implicitWidth
+                wrapMode: container.split ? Text.WordWrap : Text.NoWrap
                 text: container.now.toLocaleDateString(container.loc, config.dateFormat || "dddd d MMMM yyyy").toUpperCase()
                 color: container.sig.inkMuted
                 font.family: Signal.FONT_MONO
@@ -657,6 +676,8 @@ Rectangle {
                 spacing: Signal.SPACING.smaller
 
                 HorneroSprite {
+                    id: javiSprite
+
                     anchors.verticalCenter: parent.verticalCenter
                     visible: container.mascot
                     sig: container.sig
@@ -669,6 +690,8 @@ Rectangle {
                     id: greeting
 
                     anchors.verticalCenter: parent.verticalCenter
+                    width: container.split ? Math.min(implicitWidth, Math.max(120, container.maxSplitClockWidth - (javiSprite.visible ? javiSprite.width + Signal.SPACING.smaller : 0))) : implicitWidth
+                    wrapMode: container.split ? Text.WordWrap : Text.NoWrap
                     text: container.tr((container.cozy ? "greeting." : "greetingPlain.") + Strings.daypart(container.now.getHours()))
                     color: container.sig.inkMuted
                     font.family: Signal.FONT_SANS
@@ -686,13 +709,16 @@ Rectangle {
         id: login_container
 
         readonly property real s: container.s
-        readonly property real pad: Math.round(22 * login_container.s)
+        readonly property bool compact: container.availableHeight < Math.round(470 * s)
+        readonly property real pad: Math.round((compact ? 14 : 22) * login_container.s)
+        readonly property real maxCardWidth: container.split ? Math.max(320, container.width - 2 * container.margin - clockBlock.width - container.stackGap) : container.width - 2 * container.margin
+        readonly property real maxCardHeight: container.virtualKeyboardVisible ? Math.max(200, container.height - container.railHeight - virtualKeyboard.height - Math.round(20 * container.unit)) : Math.max(240, container.height - container.railHeight - container.bottomHeight - 2 * Math.round(12 * container.unit))
 
         visible: container.isPrimary
-        width: Math.round(Math.min(520 * container.typeUnit * (container.largeText ? 1.3 : 1), container.width - 2 * container.margin))
-        height: moduleColumn.height + 2 * pad
+        width: Math.round(Math.min(520 * container.typeUnit * (container.largeText ? 1.3 : 1), maxCardWidth))
+        height: Math.min(moduleColumn.height + 2 * pad, maxCardHeight)
         x: container.split ? container.width - container.margin - width : Math.round((container.width - width) / 2)
-        readonly property real restY: container.split ? Math.max(container.railHeight + 16, Math.round(container.railHeight + (container.height - container.railHeight - bottomRail.height - height) / 2)) : container.stackTop + clockBlock.height + container.stackGap
+        readonly property real restY: container.split ? Math.max(container.railHeight + Math.round(8 * container.unit), Math.round(container.railHeight + (container.height - container.railHeight - container.bottomHeight - height) / 2)) : container.stackTop + clockBlock.height + container.stackGap
         y: container.virtualKeyboardVisible ? Math.max(container.railHeight + 12, container.height - virtualKeyboard.height - height - 16) : restY + (container.armed ? 0 : 6)
         opacity: container.armed ? 1 : 0
 
@@ -748,285 +774,308 @@ Rectangle {
             color: container.sig.signal
         }
 
-        Column {
-            id: moduleColumn
+        Flickable {
+            id: moduleScroll
 
-            x: login_container.pad
-            y: login_container.pad
-            width: parent.width - 2 * login_container.pad
-            spacing: Math.round(12 * login_container.s)
+            anchors.fill: parent
+            anchors.margins: login_container.pad
+            contentWidth: width
+            contentHeight: moduleColumn.height
+            interactive: contentHeight > height
+            clip: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
 
-            Item {
-                width: parent.width
-                height: moduleEyebrow.height
-                visible: !container.virtualKeyboardVisible
-
-                Text {
-                    id: moduleEyebrow
-
-                    text: container.tr("eyebrow.signIn")
-                    color: container.sig.inkMuted
-                    font.family: Signal.FONT_MONO
-                    font.pixelSize: Signal.TYPE.small * login_container.s
-                    font.letterSpacing: Signal.TYPE.small * login_container.s * 0.08
-                }
-
-                Text {
-                    anchors.right: hatch.left
-                    anchors.rightMargin: Signal.SPACING.smaller
-                    anchors.verticalCenter: moduleEyebrow.verticalCenter
-                    visible: container.showChannels
-                    text: container.tr("eyebrow.channels") + " " + channels.count
-                    color: container.sig.inkMuted
-                    font.family: Signal.FONT_MONO
-                    font.pixelSize: Signal.TYPE.small * login_container.s
-                    font.letterSpacing: Signal.TYPE.small * login_container.s * 0.08
-                }
-
-                DiagonalHatch {
-                    id: hatch
-
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.round(44 * login_container.s)
-                    height: Math.round(8 * login_container.s)
-                    color: Signal.alpha(container.sig.signal, 0.85)
-                }
-            }
-
-            Rectangle {
-                visible: !container.virtualKeyboardVisible
-                width: parent.width
-                height: 1
-                color: container.sig.rule
-            }
-
-            ChannelStrip {
-                id: channels
+            Column {
+                id: moduleColumn
 
                 width: parent.width
-                height: implicitHeight
-                visible: container.showChannels
-                sig: container.sig
-                lang: container.lang
-                users: container.userRows
-                allowOther: config.allowOtherUser != "false"
-                currentIndex: container.channel
-                fontScale: login_container.s
-                reducedMotion: container.reducedMotion
-                onTuned: function (i) {
-                    container.channel = i;
-                    container.loginError = "";
-                    password_input_box.text = "";
-                }
-                onHandOff: container.focusCredentials()
-                onTyped: function (text) {
-                    container.route(text);
-                }
-                Keys.onTabPressed: function (event) {
-                    container.moveFocus(channels, false);
-                    event.accepted = true;
-                }
-                Keys.onBacktabPressed: function (event) {
-                    container.moveFocus(channels, true);
-                    event.accepted = true;
-                }
-            }
+                spacing: Math.round((login_container.compact ? 8 : 12) * login_container.s)
 
-            SignalField {
-                id: username_input_box
-
-                width: parent.width
-                height: implicitHeight
-                visible: container.manualEntry
-                sig: container.sig
-                fontScale: login_container.s
-                reducedMotion: container.reducedMotion
-                eyebrow: container.tr("user")
-                glyph: "user"
-                text: container.showChannels ? "" : container.lastUser
-                invalid: container.loginError === container.tr("noUser")
-                onAccepted: container.focusCredentials()
-                onTextChanged: {
-                    if (container.loginError === container.tr("noUser"))
-                        container.loginError = "";
-                }
-                accessibleName: container.tr("a11y.username")
-                accessibleDescription: container.tr("a11y.usernameHelp")
-                Keys.onTabPressed: function (event) {
-                    container.moveFocus(username_input_box, false);
-                    event.accepted = true;
-                }
-                Keys.onBacktabPressed: function (event) {
-                    container.moveFocus(username_input_box, true);
-                    event.accepted = true;
-                }
-            }
-
-            SignalField {
-                id: password_input_box
-
-                width: parent.width
-                height: implicitHeight
-                sig: container.sig
-                fontScale: login_container.s
-                reducedMotion: container.reducedMotion
-                eyebrow: container.currentUserLabel() !== "" ? container.tr("passwordFor").arg(container.currentUserLabel()) : container.tr("password")
-                glyph: "lock"
-                password: true
-                invalid: container.loginError !== "" && container.loginError !== container.tr("noUser")
-                onAccepted: container.login()
-                onTextChanged: {
-                    if (text !== "" && container.loginError !== container.tr("noUser"))
-                        container.loginError = "";
-                }
-                accessibleName: container.tr("a11y.password")
-                accessibleDescription: container.tr("a11y.passwordHelp").arg(container.currentUserLabel())
-                Keys.onTabPressed: function (event) {
-                    container.moveFocus(password_input_box, false);
-                    event.accepted = true;
-                }
-                Keys.onBacktabPressed: function (event) {
-                    container.moveFocus(password_input_box, true);
-                    event.accepted = true;
-                }
-            }
-
-            // Status line: errors, no sessions, signing in, daemon messages
-            // and Caps Lock, each with a glyph and words (never colour
-            // alone), announced as an alert.
-            Item {
-                id: statusLine
-
-                width: parent.width
-                height: Math.max(Math.round(24 * login_container.s), statusRow.implicitHeight)
-
-                Row {
-                    id: statusRow
-
+                Item {
                     width: parent.width
-                    spacing: Signal.SPACING.smaller
-                    visible: error_message.text !== ""
-                    anchors.verticalCenter: parent.verticalCenter
+                    height: moduleEyebrow.height
+                    visible: !container.virtualKeyboardVisible
 
-                    Glyph {
-                        id: statusGlyph
+                    Text {
+                        id: moduleEyebrow
 
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: container.status.kind === "info" || container.status.kind === "busy" ? "info-circle" : "alert-triangle"
-                        size: 16 * login_container.s
-                        color: error_message.color
+                        text: container.tr("eyebrow.signIn")
+                        color: container.sig.inkMuted
+                        font.family: Signal.FONT_MONO
+                        font.pixelSize: Signal.TYPE.small * login_container.s
+                        font.letterSpacing: Signal.TYPE.small * login_container.s * 0.08
                     }
 
                     Text {
-                        id: error_message
-
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - statusGlyph.width - parent.spacing
-                        wrapMode: Text.WordWrap
-                        text: container.status.text
-                        color: container.status.kind === "alert" ? container.sig.alert : (container.status.kind === "caps" ? container.sig.signal : (container.status.kind === "busy" ? container.sig.phosphor : container.sig.cue))
+                        anchors.right: hatch.left
+                        anchors.rightMargin: Signal.SPACING.smaller
+                        anchors.verticalCenter: moduleEyebrow.verticalCenter
+                        visible: container.showChannels
+                        text: container.tr("eyebrow.channels") + " " + channels.count
+                        color: container.sig.inkMuted
                         font.family: Signal.FONT_MONO
-                        // Never below 13 px: the failure must stay readable at
-                        // every scale (greeter#45).
-                        font.pixelSize: Math.max(13, Signal.TYPE.normal * login_container.s)
-                        font.letterSpacing: 0.4
-                        Accessible.role: Accessible.AlertMessage
-                        Accessible.name: text
+                        font.pixelSize: Signal.TYPE.small * login_container.s
+                        font.letterSpacing: Signal.TYPE.small * login_container.s * 0.08
+                    }
+
+                    DiagonalHatch {
+                        id: hatch
+
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.round(44 * login_container.s)
+                        height: Math.round(8 * login_container.s)
+                        color: Signal.alpha(container.sig.signal, 0.85)
                     }
                 }
-            }
 
-            SignalButton {
-                id: login_button
-
-                width: parent.width
-                height: implicitHeight
-                sig: container.sig
-                fontScale: login_container.s
-                reducedMotion: container.reducedMotion
-                primary: true
-                enabled: !container.noSessions && !container.signingIn
-                text: container.signingIn ? container.tr("signingIn") : container.tr("login")
-                glyph: "arrow-right"
-                visible: config.showLoginButton != "false"
-                accessibleName: container.tr("a11y.login")
-                onClicked: container.login()
-                Keys.onTabPressed: function (event) {
-                    container.moveFocus(login_button, false);
-                    event.accepted = true;
+                Rectangle {
+                    visible: !container.virtualKeyboardVisible
+                    width: parent.width
+                    height: 1
+                    color: container.sig.rule
                 }
-                Keys.onBacktabPressed: function (event) {
-                    container.moveFocus(login_button, true);
-                    event.accepted = true;
-                }
-            }
 
-            Row {
-                id: selectors
+                ChannelStrip {
+                    id: channels
 
-                width: parent.width
-                spacing: Signal.SPACING.normal
-                z: 5
-
-                SignalSelect {
-                    id: session
-
-                    width: parent.width - (language.visible ? language.width + parent.spacing : 0)
+                    width: parent.width
                     height: implicitHeight
-                    enabled: !container.noSessions
+                    visible: container.showChannels
                     sig: container.sig
                     lang: container.lang
+                    users: container.userRows
+                    allowOther: config.allowOtherUser != "false"
+                    currentIndex: container.channel
                     fontScale: login_container.s
                     reducedMotion: container.reducedMotion
-                    opensUp: true
-                    eyebrow: container.tr("session")
-                    accessibleName: container.tr("a11y.session")
-                    model: sessionChoices
-                    textRole: "name"
-                    index: container.sessionDefault
+                    personalityId: container.personalityId
+                    highContrast: container.highContrast
+                    onTuned: function (i) {
+                        container.channel = i;
+                        container.loginError = "";
+                        password_input_box.text = "";
+                    }
+                    onHandOff: container.focusCredentials()
+                    onTyped: function (text) {
+                        container.route(text);
+                    }
                     Keys.onTabPressed: function (event) {
-                        container.moveFocus(session, false);
+                        container.moveFocus(channels, false);
                         event.accepted = true;
                     }
                     Keys.onBacktabPressed: function (event) {
-                        container.moveFocus(session, true);
+                        container.moveFocus(channels, true);
                         event.accepted = true;
                     }
                 }
 
-                SignalSelect {
-                    id: language
+                SignalField {
+                    id: username_input_box
 
-                    width: Math.round(128 * login_container.s)
+                    width: parent.width
                     height: implicitHeight
+                    visible: container.manualEntry
                     sig: container.sig
-                    lang: container.lang
                     fontScale: login_container.s
                     reducedMotion: container.reducedMotion
-                    opensUp: true
-                    eyebrow: container.tr("layout")
-                    accessibleName: container.tr("a11y.layout")
-                    model: keyboard.layouts
-                    textRole: "shortName"
-                    index: keyboard.currentLayout
-                    visible: count > 0
-                    onActivated: function (i) {
-                        keyboard.currentLayout = i;
+                    personalityId: container.personalityId
+                    highContrast: container.highContrast
+                    eyebrow: container.tr("user")
+                    glyph: "user"
+                    text: container.showChannels ? "" : container.lastUser
+                    invalid: container.loginError === container.tr("noUser")
+                    onAccepted: container.focusCredentials()
+                    onTextChanged: {
+                        if (container.loginError === container.tr("noUser"))
+                            container.loginError = "";
                     }
+                    accessibleName: container.tr("a11y.username")
+                    accessibleDescription: container.tr("a11y.usernameHelp")
                     Keys.onTabPressed: function (event) {
-                        container.moveFocus(language, false);
+                        container.moveFocus(username_input_box, false);
                         event.accepted = true;
                     }
                     Keys.onBacktabPressed: function (event) {
-                        container.moveFocus(language, true);
+                        container.moveFocus(username_input_box, true);
                         event.accepted = true;
                     }
+                }
 
-                    Connections {
-                        target: keyboard
-                        function onCurrentLayoutChanged() {
-                            language.index = keyboard.currentLayout;
+                SignalField {
+                    id: password_input_box
+
+                    width: parent.width
+                    height: implicitHeight
+                    sig: container.sig
+                    fontScale: login_container.s
+                    reducedMotion: container.reducedMotion
+                    personalityId: container.personalityId
+                    highContrast: container.highContrast
+                    eyebrow: container.currentUserLabel() !== "" ? container.tr("passwordFor").arg(container.currentUserLabel()) : container.tr("password")
+                    glyph: "lock"
+                    password: true
+                    invalid: container.loginError !== "" && container.loginError !== container.tr("noUser")
+                    onAccepted: container.login()
+                    onTextChanged: {
+                        if (text !== "" && container.loginError !== container.tr("noUser"))
+                            container.loginError = "";
+                    }
+                    accessibleName: container.tr("a11y.password")
+                    accessibleDescription: container.tr("a11y.passwordHelp").arg(container.currentUserLabel())
+                    Keys.onTabPressed: function (event) {
+                        container.moveFocus(password_input_box, false);
+                        event.accepted = true;
+                    }
+                    Keys.onBacktabPressed: function (event) {
+                        container.moveFocus(password_input_box, true);
+                        event.accepted = true;
+                    }
+                }
+
+                // Status line: errors, no sessions, signing in, daemon messages
+                // and Caps Lock, each with a glyph and words (never colour
+                // alone), announced as an alert.
+                Item {
+                    id: statusLine
+
+                    width: parent.width
+                    visible: !login_container.compact || statusRow.visible
+                    height: visible ? Math.max(Math.round(24 * login_container.s), statusRow.implicitHeight) : 0
+
+                    Row {
+                        id: statusRow
+
+                        width: parent.width
+                        spacing: Signal.SPACING.smaller
+                        visible: error_message.text !== ""
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        Glyph {
+                            id: statusGlyph
+
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: container.status.kind === "info" || container.status.kind === "busy" ? "info-circle" : "alert-triangle"
+                            size: 16 * login_container.s
+                            color: error_message.color
+                        }
+
+                        Text {
+                            id: error_message
+
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - statusGlyph.width - parent.spacing
+                            wrapMode: Text.WordWrap
+                            text: container.status.text
+                            color: container.status.kind === "alert" ? container.sig.alert : (container.status.kind === "caps" ? container.sig.signal : (container.status.kind === "busy" ? container.sig.phosphor : container.sig.cue))
+                            font.family: Signal.FONT_MONO
+                            // Never below 13 px: the failure must stay readable at
+                            // every scale (greeter#45).
+                            font.pixelSize: Math.max(13, Signal.TYPE.normal * login_container.s)
+                            font.letterSpacing: 0.4
+                            Accessible.role: Accessible.AlertMessage
+                            Accessible.name: text
+                        }
+                    }
+                }
+
+                SignalButton {
+                    id: login_button
+
+                    width: parent.width
+                    height: implicitHeight
+                    sig: container.sig
+                    fontScale: login_container.s
+                    reducedMotion: container.reducedMotion
+                    personalityId: container.personalityId
+                    highContrast: container.highContrast
+                    primary: true
+                    enabled: !container.noSessions && !container.signingIn
+                    text: container.signingIn ? container.tr("signingIn") : container.tr("login")
+                    glyph: "arrow-right"
+                    visible: config.showLoginButton != "false"
+                    accessibleName: container.tr("a11y.login")
+                    onClicked: container.login()
+                    Keys.onTabPressed: function (event) {
+                        container.moveFocus(login_button, false);
+                        event.accepted = true;
+                    }
+                    Keys.onBacktabPressed: function (event) {
+                        container.moveFocus(login_button, true);
+                        event.accepted = true;
+                    }
+                }
+
+                Row {
+                    id: selectors
+
+                    width: parent.width
+                    spacing: Signal.SPACING.normal
+                    z: 5
+
+                    SignalSelect {
+                        id: session
+
+                        width: parent.width - (language.visible ? language.width + parent.spacing : 0)
+                        height: implicitHeight
+                        enabled: !container.noSessions
+                        sig: container.sig
+                        lang: container.lang
+                        fontScale: login_container.s
+                        reducedMotion: container.reducedMotion
+                        personalityId: container.personalityId
+                        highContrast: container.highContrast
+                        opensUp: true
+                        eyebrow: container.tr("session")
+                        accessibleName: container.tr("a11y.session")
+                        model: sessionChoices
+                        textRole: "name"
+                        index: container.sessionDefault
+                        Keys.onTabPressed: function (event) {
+                            container.moveFocus(session, false);
+                            event.accepted = true;
+                        }
+                        Keys.onBacktabPressed: function (event) {
+                            container.moveFocus(session, true);
+                            event.accepted = true;
+                        }
+                    }
+
+                    SignalSelect {
+                        id: language
+
+                        width: Math.round(128 * login_container.s)
+                        height: implicitHeight
+                        sig: container.sig
+                        lang: container.lang
+                        fontScale: login_container.s
+                        reducedMotion: container.reducedMotion
+                        personalityId: container.personalityId
+                        highContrast: container.highContrast
+                        opensUp: true
+                        eyebrow: container.tr("layout")
+                        accessibleName: container.tr("a11y.layout")
+                        model: keyboard.layouts
+                        textRole: "shortName"
+                        index: keyboard.currentLayout
+                        visible: count > 0
+                        onActivated: function (i) {
+                            keyboard.currentLayout = i;
+                        }
+                        Keys.onTabPressed: function (event) {
+                            container.moveFocus(language, false);
+                            event.accepted = true;
+                        }
+                        Keys.onBacktabPressed: function (event) {
+                            container.moveFocus(language, true);
+                            event.accepted = true;
+                        }
+
+                        Connections {
+                            target: keyboard
+                            function onCurrentLayoutChanged() {
+                                language.index = keyboard.currentLayout;
+                            }
                         }
                     }
                 }
@@ -1061,8 +1110,11 @@ Rectangle {
 
             anchors.left: parent.left
             anchors.leftMargin: container.margin
+            anchors.right: power.left
+            anchors.rightMargin: Signal.SPACING.normal
             anchors.verticalCenter: parent.verticalCenter
             spacing: Signal.SPACING.normal
+            clip: true
 
             HorneroMark {
                 anchors.verticalCenter: parent.verticalCenter
@@ -1101,6 +1153,8 @@ Rectangle {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: sddm.hostName !== ""
+                width: Math.min(implicitWidth, Math.max(0, ident.width - x))
+                elide: Text.ElideRight
                 text: sddm.hostName.toUpperCase()
                 color: container.sig.inkMuted
                 font.family: Signal.FONT_MONO
@@ -1126,6 +1180,8 @@ Rectangle {
                 sig: container.sig
                 fontScale: topRail.s
                 reducedMotion: container.reducedMotion
+                personalityId: container.personalityId
+                highContrast: container.highContrast
                 visible: container.virtualKeyboardAvailable
                 glyph: "keyboard"
                 text: container.tr("keyboard")
@@ -1160,6 +1216,8 @@ Rectangle {
                 sig: container.sig
                 fontScale: topRail.s
                 reducedMotion: container.reducedMotion
+                personalityId: container.personalityId
+                highContrast: container.highContrast
                 visible: sddm.canSuspend
                 glyph: "moon"
                 text: container.tr("suspend")
@@ -1182,6 +1240,8 @@ Rectangle {
                 sig: container.sig
                 fontScale: topRail.s
                 reducedMotion: container.reducedMotion
+                personalityId: container.personalityId
+                highContrast: container.highContrast
                 visible: sddm.canReboot
                 glyph: "refresh"
                 text: container.tr("restart")
@@ -1204,6 +1264,8 @@ Rectangle {
                 sig: container.sig
                 fontScale: topRail.s
                 reducedMotion: container.reducedMotion
+                personalityId: container.personalityId
+                highContrast: container.highContrast
                 visible: sddm.canPowerOff
                 glyph: "power"
                 text: container.tr("shutdown")
@@ -1378,6 +1440,10 @@ Rectangle {
             radius: container.personalityRadii.small
             border.width: container.personalityBorderWidth
             border.color: container.sig.ruleStrong
+
+            MouseArea {
+                anchors.fill: parent
+            }
         }
 
         // Registration tick.
@@ -1428,6 +1494,8 @@ Rectangle {
                     sig: container.sig
                     fontScale: confirmPanel.s
                     reducedMotion: container.reducedMotion
+                    personalityId: container.personalityId
+                    highContrast: container.highContrast
                     text: container.tr("cancel")
                     accessibleName: container.tr("a11y.cancel")
                     onClicked: container.cancelPower()
@@ -1450,6 +1518,8 @@ Rectangle {
                     sig: container.sig
                     fontScale: confirmPanel.s
                     reducedMotion: container.reducedMotion
+                    personalityId: container.personalityId
+                    highContrast: container.highContrast
                     primary: true
                     glyph: container.pendingPower === "suspend" ? "moon" : (container.pendingPower === "restart" ? "refresh" : "power")
                     text: container.pendingPower !== "" ? container.tr(container.pendingPower) : ""
@@ -1493,7 +1563,10 @@ Rectangle {
             container.focusCredentials();
             Qt.inputMethod.show();
         }
-        armTimer.start();
+        if (container.reducedMotion)
+            container.armed = true;
+        else
+            armTimer.start();
     }
 
     // Arm the scan-in one frame after load so the reveal animates.

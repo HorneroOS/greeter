@@ -282,3 +282,37 @@ def test_secondary_outputs_get_a_quiet_plate():
     assert "visible: !container.isPrimary" in MAIN
     assert MAIN.count("visible: container.isPrimary") >= 2
     assert 'container.tr("secondary")' in MAIN
+
+
+def test_sddm_session_priority_orders_hornero_hyprland_niri_and_gaming_cleanly():
+    block = MAIN.split("function sessionId(file)", 1)[1].split("function rebuildSessions()", 1)[0]
+    js = "function sessionId(file)" + block
+    js = js.replace("container.isX11Session", "isX11Session")
+    driver = (
+        js
+        + "\nconst entries = ["
+        + '{name:"HorneroOS Gaming Session (Experimental)",file:"/usr/share/wayland-sessions/hornero-gaming-session.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:0},'
+        + '{name:"HorneroOS Competitive Gaming",file:"/usr/share/wayland-sessions/hornero-competitive-gaming.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:1},'
+        + '{name:"HorneroOS Gaming",file:"/usr/share/wayland-sessions/hornero-gaming.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:2},'
+        + '{name:"HorneroOS (Niri)",file:"/usr/share/wayland-sessions/hornero-niri.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:3},'
+        + '{name:"HorneroOS (Hyprland)",file:"/usr/share/wayland-sessions/hornero-hyprland.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:4},'
+        + '{name:"HorneroOS Desktop",file:"/usr/share/wayland-sessions/hornero-desktop.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:5},'
+        + '{name:"Gamescope",file:"/usr/share/wayland-sessions/gamescope.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:6},'
+        + '{name:"Niri",file:"/usr/share/wayland-sessions/niri.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:7},'
+        + '{name:"Hyprland",file:"/usr/share/wayland-sessions/hyprland.desktop",comment:"",directory:"/usr/share/wayland-sessions",type:2,source:8},'
+        + "].map(e => { const id = sessionId(e.file); return {name:e.name,id,x11:isX11Session(e.type,e.directory,e.file,e.name),source:e.source,experimental:isExperimental(e.name,id,e.comment)}; });"
+        + "entries.sort((a,b) => { const ka = sessionPriority(a), kb = sessionPriority(b); return ka !== kb ? ka - kb : a.source - b.source; });"
+        + "process.stdout.write(JSON.stringify(entries.map(e => e.id)));"
+    )
+    out = subprocess.run(["node", "-e", driver], capture_output=True, text=True, check=True, timeout=15)
+    assert json.loads(out.stdout) == [
+        "hornero-desktop",
+        "hornero-hyprland",
+        "hornero-niri",
+        "hornero-gaming",
+        "hornero-competitive-gaming",
+        "hyprland",
+        "niri",
+        "gamescope",
+        "hornero-gaming-session",
+    ]

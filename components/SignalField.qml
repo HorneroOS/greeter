@@ -17,11 +17,15 @@ FocusScope {
     property bool password: false
     property real fontScale: 1.0
     property bool reducedMotion: false
+    property string personalityId: Signal.DEFAULT_PERSONALITY
+    property bool highContrast: false
     property bool invalid: false
     property string trailingGlyph: ""
     property string trailingName: ""
     property string accessibleName: eyebrow
     property string accessibleDescription: ""
+    readonly property var radii: Signal.radii(personalityId)
+    readonly property int borderWidth: Signal.borderWidth(personalityId, highContrast)
     readonly property alias input: input
 
     signal accepted
@@ -43,13 +47,13 @@ FocusScope {
         id: well
         anchors.fill: parent
         color: field.activeFocus ? field.sig.base : field.sig.sunken
-        radius: Signal.RADIUS.small
-        border.width: 1
+        radius: field.radii.small
+        border.width: field.borderWidth
         border.color: field.invalid ? field.sig.alert : (field.activeFocus ? field.sig.focus : field.sig.ruleStrong)
 
         Behavior on color {
             ColorAnimation {
-                duration: Signal.fadeDuration("quick", field.reducedMotion)
+                duration: Signal.fadeDuration("quick", field.reducedMotion, field.personalityId)
             }
         }
     }
@@ -127,7 +131,7 @@ FocusScope {
         anchors.verticalCenter: parent.verticalCenter
         width: 36 * field.fontScale
         height: 36 * field.fontScale
-        radius: Signal.RADIUS.small
+        radius: field.radii.small
         visible: field.trailingGlyph !== ""
         color: trailingMouse.containsMouse ? field.sig.raised : "transparent"
 
@@ -154,7 +158,7 @@ FocusScope {
     Rectangle {
         anchors.fill: parent
         anchors.margins: -4
-        radius: Signal.RADIUS.small + 2
+        radius: field.radii.small + 2
         color: "transparent"
         border.width: 2
         border.color: field.sig.focus
