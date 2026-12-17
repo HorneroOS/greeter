@@ -177,6 +177,7 @@ Rectangle {
         }
         container.loginError = "";
         container.infoMessage = "";
+        password_input_box.revealPassword = false;
         container.signingIn = true;
         loginWatch.restart();
         sddm.login(user, password_input_box.text, container.sessionIndex(session.index));
@@ -855,6 +856,7 @@ Rectangle {
                         container.channel = i;
                         container.loginError = "";
                         password_input_box.text = "";
+                        password_input_box.revealPassword = false;
                     }
                     onHandOff: container.focusCredentials()
                     onTyped: function (text) {
@@ -905,6 +907,8 @@ Rectangle {
                 SignalField {
                     id: password_input_box
 
+                    property bool revealPassword: false
+
                     width: parent.width
                     height: implicitHeight
                     sig: container.sig
@@ -914,7 +918,10 @@ Rectangle {
                     highContrast: container.highContrast
                     eyebrow: container.currentUserLabel() !== "" ? container.tr("passwordFor").arg(container.currentUserLabel()) : container.tr("password")
                     glyph: "lock"
-                    password: true
+                    password: !revealPassword
+                    trailingGlyph: revealPassword ? "eye-off" : "eye"
+                    trailingName: revealPassword ? container.tr("a11y.hidePassword") : container.tr("a11y.showPassword")
+                    onTrailingClicked: revealPassword = !revealPassword
                     invalid: container.loginError !== "" && container.loginError !== container.tr("noUser")
                     onAccepted: container.login()
                     onTextChanged: {

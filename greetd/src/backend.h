@@ -24,6 +24,10 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList users READ users CONSTANT)
     Q_PROPERTY(QVariantList sessions READ sessions CONSTANT)
     Q_PROPERTY(int lastUserIndex READ lastUserIndex CONSTANT)
+    Q_PROPERTY(int lastSessionIndex READ lastSessionIndex CONSTANT)
+    Q_PROPERTY(bool previousSessionCrashed READ previousSessionCrashed NOTIFY messagesChanged)
+    Q_PROPERTY(QString keyboardLayout READ keyboardLayout CONSTANT)
+    Q_PROPERTY(bool confirmPower READ confirmPower CONSTANT)
     Q_PROPERTY(QString promptKind READ promptKind NOTIFY promptChanged)   // none|visible|secret|info|error
     Q_PROPERTY(QString promptLabel READ promptLabel NOTIFY promptChanged)
     Q_PROPERTY(QString infoMessage READ infoMessage NOTIFY messagesChanged)
@@ -47,6 +51,10 @@ public:
     QVariantList users() const { return m_users; }
     QVariantList sessions() const { return m_sessions; }
     int lastUserIndex() const { return m_lastUserIndex; }
+    int lastSessionIndex() const { return m_lastSessionIndex; }
+    bool previousSessionCrashed() const { return m_previousSessionCrashed; }
+    QString keyboardLayout() const { return m_keyboardLayout; }
+    bool confirmPower() const { return m_confirmPower; }
     QString promptKind() const { return m_promptKind; }
     QString promptLabel() const { return m_promptLabel; }
     QString infoMessage() const { return m_info; }
@@ -63,6 +71,7 @@ public:
     QString language() const { return m_language; }
 
     Q_INVOKABLE void refreshCapsLock();
+    Q_INVOKABLE void dismissCrashNotice();
 
     // Begin authenticating `username`; on success start session `index`
     // into the sessions list. Synchronous field validation stays in QML.
@@ -107,11 +116,16 @@ private:
     // user-visible auth failure.
     bool m_cancelAckPending = false;
     QString m_pendingUser;
+    QString m_pendingSessionId;
     QStringList m_pendingCmd;
     QStringList m_pendingEnv;
     QVariantList m_users;
     QVariantList m_sessions;
     int m_lastUserIndex = 0;
+    int m_lastSessionIndex = -1;
+    bool m_previousSessionCrashed = false;
+    QString m_keyboardLayout;
+    bool m_confirmPower = true;
     QString m_personality = QStringLiteral("cozy");
     bool m_reducedMotion = false;
     bool m_highContrast = false;

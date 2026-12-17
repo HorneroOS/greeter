@@ -88,6 +88,7 @@ struct GreeterSettings {
     bool largeText = false;
     QString colorScheme = QStringLiteral("auto");
     QString language = QStringLiteral("auto");
+    bool confirmPower = true;
 };
 
 QString pickSetting(const char *envName, const QList<QHash<QString, QString>> &configs, const QString &key)
@@ -141,7 +142,29 @@ GreeterSettings loadGreeterSettings()
     if (!lang.isEmpty())
         out.language = normalizeLanguage(lang);
 
+    const QString cp = pickSetting("HORNERO_GREETER_CONFIRM_POWER", configs, QStringLiteral("confirmPower"));
+    if (!cp.isEmpty())
+        out.confirmPower = parseBool(cp, true);
+
     return out;
+}
+
+QString detectKeyboardLayout()
+{
+    const QString envLayout = qEnvironmentVariable("XKB_DEFAULT_LAYOUT").trimmed();
+    if (!envLayout.isEmpty())
+        return envLayout.section(',', 0, 0).trimmed();
+
+    const QHash<QString, QString> vconsole = readConfigFile(QStringLiteral("/etc/vconsole.conf"));
+    const QString xkb = vconsole.value(QStringLiteral("XKBLAYOUT")).trimmed();
+    if (!xkb.isEmpty())
+        return xkb.section(',', 0, 0).trimmed();
+
+    const QString keymap = vconsole.value(QStringLiteral("KEYMAP")).trimmed();
+    if (!keymap.isEmpty())
+        return keymap;
+
+    return {};
 }
 
 struct CapsLockProbe {
@@ -175,6 +198,9 @@ Backend::Backend(QObject *parent) : QObject(parent)
     m_largeText = settings.largeText;
     m_colorScheme = settings.colorScheme;
     m_language = settings.language;
+    m_confirmPower = settings.confirmPower;
+    m_keyboardLayout = detectKeyboardLayout();
+    m_previousSessionCrashed = !consumeRecentSessionCrash(15).isEmpty();
     m_capsLock = probeSysfsCapsLock().active;
     if (QCoreApplication::instance())
         QCoreApplication::instance()->installEventFilter(this);
@@ -190,8 +216,12 @@ Backend::Backend(QObject *parent) : QObject(parent)
         });
     }
 
+    const QString lastSession = loadLastSession();
     const auto sessions = discoverSessions();
-    for (const DesktopSession &s : sessions) {
+    for (int i = 0; i < sessions.size(); ++i) {
+        const DesktopSession &s = sessions[i];
+        if (!lastSession.isEmpty() && s.id == lastSession)
+            m_lastSessionIndex = i;
         m_sessions.append(QVariantMap {
             { "id", s.id },
             { "name", s.name },
@@ -224,6 +254,8 @@ Backend::Backend(QObject *parent) : QObject(parent)
             startPendingSession();
         else if (m_state == "starting") {
             saveLastUser(m_pendingUser);
+            saveLastSession(m_pendingSessionId);
+            recordSessionLaunch(m_pendingSessionId);
             resetPrompt();
             emit sessionStarted();
         }
@@ -288,12 +320,15 @@ void Backend::begin(const QString &username, int sessionIndex)
         return;
     m_error.clear();
     m_info.clear();
+    m_previousSessionCrashed = false;
     m_pendingUser = username;
+    m_pendingSessionId.clear();
 
     m_pendingCmd.clear();
     m_pendingEnv.clear();
     if (sessionIndex >= 0 && sessionIndex < m_sessions.size()) {
         const QVariantMap s = m_sessions[sessionIndex].toMap();
+        m_pendingSessionId = s.value("id").toString();
         m_pendingCmd = s.value("exec").toStringList();
         const QString type = s.value("type").toString();
         const QString desktop = s.value("desktopNames").toString().section(';', 0, 0);
@@ -370,6 +405,14 @@ void Backend::refreshCapsLock()
         return;
     m_capsLock = probe.active;
     emit capsLockChanged();
+}
+
+void Backend::dismissCrashNotice()
+{
+    if (!m_previousSessionCrashed)
+        return;
+    m_previousSessionCrashed = false;
+    emit messagesChanged();
 }
 
 bool Backend::eventFilter(QObject *watched, QEvent *event)

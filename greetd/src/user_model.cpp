@@ -1,7 +1,9 @@
 #include "user_model.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
@@ -97,4 +99,73 @@ void saveLastUser(const QString &name)
         file.write("\n");
         file.commit();
     }
+}
+
+QString lastSessionFilePath()
+{
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
+    return base + "/hornero-greetd-greeter/last-session";
+}
+
+QString loadLastSession()
+{
+    QFile file(lastSessionFilePath());
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return {};
+    return QString::fromUtf8(file.readAll()).trimmed();
+}
+
+void saveLastSession(const QString &sessionId)
+{
+    if (sessionId.isEmpty())
+        return;
+    const QString path = lastSessionFilePath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        file.write(sessionId.toUtf8());
+        file.write("\n");
+        file.commit();
+    }
+}
+
+QString lastLaunchFilePath()
+{
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
+    return base + "/hornero-greetd-greeter/last-launch";
+}
+
+void recordSessionLaunch(const QString &sessionId)
+{
+    const QString path = lastLaunchFilePath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        const QByteArray payload =
+            QByteArray::number(QDateTime::currentSecsSinceEpoch()) + ":" + sessionId.toUtf8() + "\n";
+        file.write(payload);
+        file.commit();
+    }
+}
+
+QString consumeRecentSessionCrash(qint64 windowSecs)
+{
+    const QString path = lastLaunchFilePath();
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return {};
+    const QString content = QString::fromUtf8(file.readAll()).trimmed();
+    file.close();
+    QFile::remove(path);
+
+    const int sep = content.indexOf(':');
+    bool ok = false;
+    const qint64 ts = (sep > 0 ? content.left(sep) : content).toLongLong(&ok);
+    if (!ok || ts <= 0)
+        return {};
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    const qint64 delta = now - ts;
+    if (delta >= 0 && delta <= windowSecs)
+        return sep > 0 ? content.mid(sep + 1).trimmed() : QStringLiteral("session");
+    return {};
 }
