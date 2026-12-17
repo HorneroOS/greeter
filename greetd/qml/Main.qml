@@ -51,8 +51,10 @@ Window {
     property bool otherSelected: backend.users.length === 0
     property int sessionIndex: defaultSessionIndex()
     property string pendingPower: ""
+    property var prePowerFocus: null
     property string pendingTypedText: ""
     property string localError: ""
+    property bool revealSecret: false
 
     ListModel {
         id: sessionChoices
@@ -65,6 +67,8 @@ Window {
     }
 
     function defaultSessionIndex() {
+        if (backend.lastSessionIndex >= 0 && backend.lastSessionIndex < backend.sessions.length)
+            return backend.lastSessionIndex;
         for (var i = 0; i < backend.sessions.length; ++i) {
             if (!isSessionExperimental(backend.sessions[i]))
                 return i;
@@ -92,7 +96,7 @@ Window {
     readonly property bool busy: backend.state === "authenticating" || backend.state === "starting"
     readonly property bool prompting: backend.promptKind !== "none"
     readonly property bool noSessions: backend.sessions.length === 0
-    readonly property bool statusIsAlert: !backend.daemonConnected || noSessions || backend.errorMessage !== "" || localError !== ""
+    readonly property bool statusIsAlert: !backend.daemonConnected || noSessions || backend.errorMessage !== "" || localError !== "" || backend.previousSessionCrashed
     readonly property bool statusIsBusy: !statusIsAlert && backend.state === "starting"
     readonly property bool statusIsInfo: !statusIsAlert && !statusIsBusy && backend.infoMessage !== ""
     readonly property bool statusIsCaps: !statusIsAlert && !statusIsBusy && !statusIsInfo && backend.capsLock
@@ -123,6 +127,8 @@ Window {
                 return tr("loginFailed");
             return backend.errorMessage;
         }
+        if (backend.previousSessionCrashed)
+            return tr("sessionExitedQuickly");
         if (backend.state === "starting")
             return tr("started");
         if (backend.infoMessage !== "")
@@ -138,6 +144,7 @@ Window {
         if (prompting) {
             var answer = promptField.visible ? promptField.text : "";
             promptField.text = "";
+            revealSecret = false;
             backend.respond(answer);
             return;
         }
@@ -153,13 +160,23 @@ Window {
     }
 
     function requestPower(kind) {
+        if (!backend.confirmPower) {
+            runPower(kind);
+            return;
+        }
+        prePowerFocus = root.activeFocusItem;
         pendingPower = kind;
         confirmCancel.forceActiveFocus();
     }
 
     function cancelPower() {
+        var target = prePowerFocus;
+        prePowerFocus = null;
         pendingPower = "";
-        focusPromptStart();
+        if (target && target.visible && target.enabled)
+            target.forceActiveFocus();
+        else
+            focusPromptStart();
     }
 
     function runPower(kind) {
@@ -228,6 +245,10 @@ Window {
             usernameField.forceActiveFocus();
             return true;
         }
+        if (busy && !prompting && backend.daemonConnected) {
+            pendingTypedText += text;
+            return true;
+        }
         if (!busy && !noSessions && backend.daemonConnected && currentUserName !== "") {
             pendingTypedText += text;
             backend.begin(currentUserName, sessionIndex);
@@ -278,6 +299,7 @@ Window {
     Connections {
         target: backend
         function onPromptChanged() {
+            root.revealSecret = false;
             if (root.prompting && promptField.visible) {
                 if (root.pendingTypedText !== "") {
                     promptField.text += root.pendingTypedText;
@@ -332,6 +354,11 @@ Window {
         focus: true
 
         Keys.onPressed: function (event) {
+            if (event.key === Qt.Key_Backspace && root.busy && !root.prompting && root.pendingTypedText.length > 0) {
+                root.pendingTypedText = root.pendingTypedText.slice(0, -1);
+                event.accepted = true;
+                return;
+            }
             if (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier) {
                 if (root.routeFirstKeystroke(event.text))
                     event.accepted = true;
@@ -383,6 +410,42 @@ Window {
             }
             anchors.margins: root.margin
             spacing: 8 * s
+
+            Rectangle {
+                id: layoutBadge
+                visible: backend.keyboardLayout !== ""
+                width: layoutBadgeRow.implicitWidth + 16 * s
+                height: 32 * s
+                radius: root.personalityRadii.small
+                color: "transparent"
+                border {
+                    color: root.personalityBorderColor
+                    width: root.personalityBorderWidth
+                }
+                Accessible.role: Accessible.StaticText
+                Accessible.name: root.tr("a11y.layout") + ": " + backend.keyboardLayout.toUpperCase()
+                Row {
+                    id: layoutBadgeRow
+                    anchors.centerIn: parent
+                    spacing: 6 * s
+                    Glyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "keyboard"
+                        size: 14 * s
+                        color: sig.inkMuted
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: backend.keyboardLayout.toUpperCase()
+                        color: sig.inkMuted
+                        font {
+                            family: Signal.FONT_MONO
+                            pixelSize: 12 * s
+                            letterSpacing: 0.8
+                        }
+                    }
+                }
+            }
 
             Repeater {
                 id: powerRepeater
@@ -877,11 +940,17 @@ Window {
                             TextInput {
                                 id: promptField
                                 anchors {
-                                    fill: parent
-                                    margins: 10 * s
+                                    left: parent.left
+                                    top: parent.top
+                                    bottom: parent.bottom
+                                    right: revealBtn.visible ? revealBtn.left : parent.right
+                                    leftMargin: 10 * s
+                                    topMargin: 10 * s
+                                    bottomMargin: 10 * s
+                                    rightMargin: 8 * s
                                 }
                                 color: sig.ink
-                                echoMode: backend.promptKind === "secret" ? TextInput.Password : TextInput.Normal
+                                echoMode: (backend.promptKind === "secret" && !root.revealSecret) ? TextInput.Password : TextInput.Normal
                                 font {
                                     family: Signal.FONT_SANS
                                     pixelSize: 14 * s
@@ -890,7 +959,7 @@ Window {
                                 activeFocusOnTab: true
                                 Accessible.role: Accessible.EditableText
                                 Accessible.name: backend.promptLabel !== "" ? backend.promptLabel : tr("a11y.password")
-                                Accessible.passwordEdit: backend.promptKind === "secret"
+                                Accessible.passwordEdit: backend.promptKind === "secret" && !root.revealSecret
                                 Keys.onTabPressed: function (event) {
                                     root.moveFocus(promptField, false);
                                     event.accepted = true;
@@ -900,6 +969,33 @@ Window {
                                     event.accepted = true;
                                 }
                                 onAccepted: root.primaryAction()
+                            }
+                            Rectangle {
+                                id: revealBtn
+                                visible: backend.promptKind === "secret"
+                                anchors.right: parent.right
+                                anchors.rightMargin: 4 * s
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 32 * s
+                                height: 32 * s
+                                radius: root.personalityRadii.small
+                                color: revealMouse.containsMouse ? sig.raised : "transparent"
+                                Accessible.role: Accessible.Button
+                                Accessible.name: root.revealSecret ? root.tr("a11y.hidePassword") : root.tr("a11y.showPassword")
+                                Accessible.onPressAction: root.revealSecret = !root.revealSecret
+                                Glyph {
+                                    anchors.centerIn: parent
+                                    name: root.revealSecret ? "eye-off" : "eye"
+                                    size: 16 * s
+                                    color: sig.inkMuted
+                                }
+                                MouseArea {
+                                    id: revealMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.revealSecret = !root.revealSecret
+                                }
                             }
                         }
                     }
@@ -964,6 +1060,7 @@ Window {
                             index: root.sessionIndex
                             onActivated: function (i) {
                                 root.sessionIndex = i;
+                                backend.dismissCrashNotice();
                             }
                             Keys.onTabPressed: function (event) {
                                 root.moveFocus(sessionSelector, false);
@@ -1253,10 +1350,12 @@ Window {
                         }
                         Rectangle {
                             id: confirmAction
+                            readonly property bool isDestructive: pendingPower === "shutdown"
+                            readonly property color baseFill: isDestructive ? sig.alert : sig.signal
                             width: 110 * s
                             height: 36 * s
                             radius: root.personalityRadii.small
-                            color: confirmActionMouse.pressed ? Qt.darker(sig.alert, 1.12) : (confirmActionMouse.containsMouse ? Qt.lighter(sig.alert, 1.06) : sig.alert)
+                            color: confirmActionMouse.pressed ? Qt.darker(baseFill, 1.12) : (confirmActionMouse.containsMouse ? Qt.lighter(baseFill, 1.06) : baseFill)
                             border {
                                 color: activeFocus ? sig.focus : "transparent"
                                 width: activeFocus ? 2 : 0
@@ -1294,7 +1393,7 @@ Window {
                             Text {
                                 anchors.centerIn: parent
                                 text: pendingPower === "" ? "" : tr(pendingPower)
-                                color: sig.onAlert
+                                color: confirmAction.isDestructive ? sig.onAlert : sig.onSignal
                                 font {
                                     family: Signal.FONT_SANS
                                     pixelSize: 13 * s

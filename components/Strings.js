@@ -76,7 +76,10 @@ var EN = {
     "continue": "Continue",
     "authFor": "Sign in · %1",
     "started": "Starting your session…",
-    "daemonDown": "The login service is not reachable. Ask your administrator."
+    "daemonDown": "The login service is not reachable. Ask your administrator.",
+    "sessionExitedQuickly": "The previous session ended right after starting. Try another session or check logs.",
+    "a11y.showPassword": "Show password",
+    "a11y.hidePassword": "Hide password"
 };
 
 var ES = {
@@ -145,7 +148,10 @@ var ES = {
     "continue": "Continuar",
     "authFor": "Ingreso · %1",
     "started": "Iniciando tu sesión…",
-    "daemonDown": "El servicio de ingreso no responde. Consultá a quien administra el equipo."
+    "daemonDown": "El servicio de ingreso no responde. Consultá a quien administra el equipo.",
+    "sessionExitedQuickly": "La sesión anterior se cerró apenas inició. Probá otra sesión o revisá los logs.",
+    "a11y.showPassword": "Mostrar contraseña",
+    "a11y.hidePassword": "Ocultar contraseña"
 };
 
 var TABLES = {
